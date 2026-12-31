@@ -5,7 +5,7 @@
 //
 // A página principal é buscada primeiro na rede e só usa a cópia
 // guardada sem internet — assim o app está sempre atualizado.
-const CACHE = "rotas-de-entrega-v7";
+const CACHE = "rotas-de-entrega-v8";
 const ARQUIVOS = [
   ".",
   "index.html",

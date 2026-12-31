@@ -442,15 +442,43 @@ function telefoneDigitos(tel) {
   if (d.startsWith("55") && d.length > 11) d = d.slice(2);
   return d;
 }
-function linkMaps(e) {
-  const destino = (e.lat != null && e.lng != null)
+function ehAndroid() {
+  return /Android/i.test((navigator && navigator.userAgent) || "");
+}
+function temCoordenadas(e) {
+  return e.lat != null && e.lng != null && e.lat !== "" && e.lng !== "";
+}
+function linkMapsWeb(e) {
+  const destino = temCoordenadas(e)
     ? `${e.lat},${e.lng}` : encodeURIComponent(enderecoTexto(e));
   return `https://www.google.com/maps/dir/?api=1&destination=${destino}&travelmode=driving`;
 }
-function linkWaze(e) {
-  return (e.lat != null && e.lng != null)
+function linkWazeWeb(e) {
+  return temCoordenadas(e)
     ? `https://waze.com/ul?ll=${e.lat},${e.lng}&navigate=yes`
     : `https://waze.com/ul?q=${encodeURIComponent(enderecoTexto(e))}&navigate=yes`;
+}
+// No Android, o link https sozinho nem sempre abre o aplicativo ja
+// instalado (pode cair na pagina web ou na loja). Por isso o botao usa
+// um intent do Android apontando direto para o pacote do aplicativo,
+// ja com o destino e a navegacao iniciada. Se o aplicativo nao estiver
+// instalado, o proprio Android usa o endereco web de reserva
+// (browser_fallback_url), sem travar nem mostrar erro.
+// Fora do Android (iPhone, computador), continua o link web de sempre.
+function linkMaps(e) {
+  if (!ehAndroid()) return linkMapsWeb(e);
+  const destino = temCoordenadas(e)
+    ? `${e.lat},${e.lng}` : encodeURIComponent(enderecoTexto(e));
+  const reserva = encodeURIComponent(linkMapsWeb(e));
+  return `intent://?q=${destino}&mode=d#Intent;scheme=google.navigation;package=com.google.android.apps.maps;S.browser_fallback_url=${reserva};end`;
+}
+function linkWaze(e) {
+  if (!ehAndroid()) return linkWazeWeb(e);
+  const consulta = temCoordenadas(e)
+    ? `ll=${e.lat},${e.lng}`
+    : `q=${encodeURIComponent(enderecoTexto(e))}`;
+  const reserva = encodeURIComponent(linkWazeWeb(e));
+  return `intent://?${consulta}&navigate=yes#Intent;scheme=waze;package=com.waze;S.browser_fallback_url=${reserva};end`;
 }
 function linkWhats(tel) {
   const d = telefoneDigitos(tel);
@@ -1015,9 +1043,10 @@ function renderizar() {
 // ---------- Aba Rota ----------
 function botoesNavegacao(e) {
   const tel = telefoneDigitos(e.telefone);
+  const novaAba = ehAndroid() ? "" : ' target="_blank" rel="noopener"';
   return `<div class="acoes-parada">
-    <a class="btn btn-maps" target="_blank" rel="noopener" href="${linkMaps(e)}">🗺️ Maps</a>
-    <a class="btn btn-waze" target="_blank" rel="noopener" href="${linkWaze(e)}">🚗 Waze</a>
+    <a class="btn btn-maps"${novaAba} href="${escapar(linkMaps(e))}">🗺️ Maps</a>
+    <a class="btn btn-waze"${novaAba} href="${escapar(linkWaze(e))}">🚗 Waze</a>
     ${tel ? `<a class="btn btn-ligar" href="tel:+55${tel}">📞 Ligar</a>
     <a class="btn btn-whats" target="_blank" rel="noopener" href="${linkWhats(e.telefone)}">💬 Whats</a>`
     : `<span class="btn" aria-hidden="true">📞 —</span><span class="btn" aria-hidden="true">💬 —</span>`}
@@ -2114,8 +2143,9 @@ const SECOES_AJUDA = [
       planejada, numeradas.</p>
     <ol>
       <li>Para ir até o cliente, toque em <strong>🗺️ Maps</strong> ou
-        <strong>🚗 Waze</strong> no cartão da parada. O endereço já
-        vai preenchido.</li>
+        <strong>🚗 Waze</strong> no cartão da parada. O aplicativo já
+        instalado no seu celular abre direto, com o endereço preenchido
+        e a navegação pronta para começar.</li>
       <li>Precisou falar com o cliente? Toque em <strong>📞 Ligar</strong>
         ou <strong>💬 Whats</strong>.</li>
       <li>Entregou? Toque em <strong>✅ Entregue</strong>. A próxima
