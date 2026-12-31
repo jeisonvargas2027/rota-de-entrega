@@ -1,0 +1,2453 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b6e4f" />
+  <meta name="description" content="Rotas de Entrega — planeje a ordem das entregas, economize tempo e combustível e controle o consumo do veículo." />
+  <title>Rotas de Entrega</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <style>
+/* Rotas de Entrega — estilos (pensado para celular, botões grandes) */
+:root {
+  --verde: #0b6e4f; --verde-escuro: #08553d; --fundo: #f4f6f5;
+  --cartao: #fff; --texto: #1c2420; --cinza: #64706a; --borda: #dde5e0;
+  --amarelo: #ffc107; --vermelho: #c62828; --azul: #1565c0;
+  --raio: 14px; --sombra: 0 1px 4px rgba(0,0,0,.08);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--fundo); color: var(--texto);
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+.oculto { display: none !important; }
+
+/* Topo */
+.topo {
+  position: sticky; top: 0; z-index: 20; background: var(--verde);
+  color: #fff; display: flex; align-items: center; justify-content: space-between;
+  padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+}
+.topo-titulo { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.logo { width: 42px; height: 42px; border-radius: 10px; }
+.topo h1 { font-size: 19px; margin: 0; line-height: 1.1; }
+.topo p { margin: 2px 0 0; font-size: 13px; opacity: .85; }
+.topo-acoes { display: flex; align-items: center; gap: 8px; }
+.btn-icone {
+  background: rgba(255,255,255,.15); border: 0; color: #fff; font-size: 20px;
+  width: 44px; height: 44px; border-radius: 12px; cursor: pointer;
+}
+
+/* Conteúdo e abas */
+#conteudo { max-width: 720px; margin: 0 auto; padding: 14px; }
+.aba { display: none; }
+.aba.ativa { display: block; }
+.abas {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  background: #fff; border-top: 1px solid var(--borda);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.aba-btn {
+  background: none; border: 0; padding: 8px 2px 10px; font-size: 13px;
+  color: var(--cinza); cursor: pointer; display: flex; flex-direction: column;
+  align-items: center; gap: 2px; min-height: 60px;
+}
+.aba-btn span { font-size: 22px; }
+.aba-btn.ativa { color: var(--verde); font-weight: 700; }
+
+/* Cartões e botões */
+.cartao {
+  background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio);
+  box-shadow: var(--sombra); padding: 14px; margin-bottom: 12px;
+}
+.cartao h2 { font-size: 17px; margin: 0 0 8px; }
+.cartao h3 { font-size: 15px; margin: 0 0 6px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 0; border-radius: 12px; padding: 12px 16px; font-size: 15px;
+  font-weight: 600; cursor: pointer; text-decoration: none; min-height: 48px;
+  background: #e8efec; color: var(--texto);
+}
+.btn:active { transform: scale(.98); }
+.btn-principal { background: var(--verde); color: #fff; }
+.btn-principal:hover { background: var(--verde-escuro); }
+.btn-claro { background: #fff; color: var(--verde-escuro); min-height: 44px; padding: 8px 12px; }
+.btn-perigo { background: #fdecea; color: var(--vermelho); }
+.btn-bloco { width: 100%; }
+.btn-grande { font-size: 17px; padding: 16px; }
+.grade-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.linha-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.linha-acoes .btn { flex: 1; }
+.texto-cinza { color: var(--cinza); font-size: 14px; }
+.vazio { text-align: center; color: var(--cinza); padding: 28px 12px; }
+.vazio .emoji { font-size: 44px; display: block; margin-bottom: 8px; }
+
+/* Paradas da rota */
+.resumo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; }
+.resumo .num { font-size: 24px; font-weight: 800; display: block; }
+.resumo .rotulo { font-size: 12px; color: var(--cinza); }
+.barra-data { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.barra-data input[type="date"] { flex: 1; }
+.proxima { border: 2px solid var(--verde); }
+.etiqueta {
+  display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px;
+  padding: 2px 9px; background: #e8efec; color: var(--cinza); margin-right: 4px;
+}
+.etiqueta.urgente { background: #fdecea; color: var(--vermelho); }
+.etiqueta.entregue { background: #e0f2e9; color: var(--verde-escuro); }
+.etiqueta.problema { background: #fff3cd; color: #7a5b00; }
+.etiqueta.suspeito { background: #fdecea; color: var(--vermelho); }
+.parada { display: flex; gap: 12px; }
+.parada .ordem {
+  flex: 0 0 38px; height: 38px; border-radius: 50%; background: var(--verde);
+  color: #fff; font-weight: 800; display: flex; align-items: center;
+  justify-content: center; font-size: 17px;
+}
+.parada.feita { opacity: .55; }
+.parada.feita .ordem { background: var(--cinza); }
+.parada .info { flex: 1; min-width: 0; }
+.parada .nome { font-weight: 700; font-size: 16px; }
+.parada .endereco { font-size: 14px; margin-top: 2px; }
+.parada .bairro-cidade { font-size: 13px; color: var(--cinza); }
+.acoes-parada { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+.acoes-parada .btn { padding: 10px 4px; font-size: 13px; min-height: 46px; }
+.acoes-status { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.acoes-status .btn { padding: 9px 4px; font-size: 13px; min-height: 44px; }
+.btn-maps { background: #e3f0ff; color: var(--azul); }
+.btn-waze { background: #e0f7fa; color: #006978; }
+.btn-ligar { background: #e8efec; }
+.btn-whats { background: #dcf8e3; color: #128c4a; }
+.mini-acoes { display: flex; gap: 4px; }
+.mini-acoes button {
+  background: none; border: 1px solid var(--borda); border-radius: 9px;
+  width: 40px; height: 40px; font-size: 16px; cursor: pointer;
+}
+.alerta {
+  background: #fff8e1; border: 1px solid #ffe082; border-radius: 12px;
+  padding: 10px 12px; font-size: 14px; margin-top: 10px;
+}
+.alerta.vermelho { background: #fdecea; border-color: #f5c6c2; }
+
+/* Formulários */
+label.campo { display: block; font-size: 13px; font-weight: 600; color: var(--cinza); margin-bottom: 10px; }
+label.campo input, label.campo select, label.campo textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 13px 12px;
+  font-size: 16px; border: 1px solid var(--borda); border-radius: 11px;
+  background: #fff; color: var(--texto); font-family: inherit;
+}
+textarea { min-height: 110px; resize: vertical; }
+.linha-campos { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+.linha-campos.iguais { grid-template-columns: 1fr 1fr; }
+.check { display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 8px 0; }
+.check input { width: 22px; height: 22px; }
+.busca { width: 100%; padding: 13px 12px; font-size: 16px; border: 1px solid var(--borda); border-radius: 11px; margin-bottom: 12px; }
+
+/* Modal (formulários e conferências) */
+.modal-fundo {
+  position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.5);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.modal-caixa {
+  background: #fff; width: 100%; max-width: 720px; max-height: 92dvh;
+  overflow-y: auto; border-radius: 20px 20px 0 0; padding: 18px 16px
+  calc(18px + env(safe-area-inset-bottom));
+}
+.modal-caixa h2 { margin: 0 0 6px; font-size: 19px; }
+.modal-topo { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.fechar { background: #eef2f0; border: 0; width: 40px; height: 40px; border-radius: 50%; font-size: 18px; cursor: pointer; }
+.foto-previa { width: 100%; max-height: 300px; object-fit: contain; border-radius: 12px; background: #111; margin-bottom: 10px; }
+progress { width: 100%; height: 18px; }
+.texto-lido {
+  background: #f7f9f8; border: 1px dashed var(--borda); border-radius: 11px;
+  padding: 10px; font-size: 13px; white-space: pre-wrap; max-height: 160px; overflow-y: auto;
+}
+details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+
+/* Aviso rápido */
+.aviso {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(88px + env(safe-area-inset-bottom)); z-index: 50;
+  background: #222; color: #fff; padding: 12px 18px; border-radius: 999px;
+  font-size: 14px; max-width: 92vw; text-align: center; box-shadow: var(--sombra);
+}
+.lista-simples { list-style: none; margin: 0; padding: 0; }
+.lista-simples li { padding: 10px 0; border-bottom: 1px solid var(--borda); }
+.lista-simples li:last-child { border-bottom: 0; }
+.numero-grande { font-size: 26px; font-weight: 800; }
+
+/* Ajuda / tutorial (texto grande e legível no celular) */
+.ajuda-intro p, .ajuda-secao p, .ajuda-secao li {
+  font-size: 16px; line-height: 1.55;
+}
+.ajuda-secao { scroll-margin-top: 84px; }
+.ajuda-secao h2 { font-size: 19px; margin: 0 0 8px; }
+.ajuda-secao h3 { font-size: 16px; margin: 16px 0 6px; }
+.ajuda-secao ol, .ajuda-secao ul { margin: 6px 0; padding-left: 24px; }
+.ajuda-secao li { margin-bottom: 8px; }
+.ajuda-indice { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.ajuda-indice .btn {
+  justify-content: flex-start; text-align: left;
+  font-size: 16px; padding: 14px 16px; min-height: 52px;
+}
+.ajuda-secao .dica, .ajuda-secao .exemplo {
+  border-radius: 12px; padding: 12px 14px; margin: 12px 0;
+  font-size: 15px; line-height: 1.5;
+}
+.ajuda-secao .dica { background: #fff8e1; border: 1px solid #ffe082; }
+.ajuda-secao .exemplo { background: #e8f5ee; border: 1px solid #bfe3d2; }
+.ajuda-voltar { margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <header class="topo">
+    <div class="topo-titulo">
+      <img src="icons/icon-192.png" alt="" class="logo" />
+      <div>
+        <h1>Rotas de Entrega</h1>
+        <p id="topo-subtitulo">Sua rota do dia</p>
+      </div>
+    </div>
+    <div class="topo-acoes">
+      <button id="btn-instalar" class="btn btn-claro oculto" type="button">⬇ Baixar app</button>
+      <button id="btn-config" class="btn-icone" type="button" aria-label="Configurações e backup">⚙️</button>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <section id="aba-rota" class="aba ativa"></section>
+    <section id="aba-clientes" class="aba"></section>
+    <section id="aba-consumo" class="aba"></section>
+    <section id="aba-historico" class="aba"></section>
+    <section id="aba-ajuda" class="aba"></section>
+  </main>
+
+  <nav class="abas" aria-label="Navegação principal">
+    <button type="button" data-aba="rota" class="aba-btn ativa"><span>🗺️</span>Rota</button>
+    <button type="button" data-aba="clientes" class="aba-btn"><span>👥</span>Clientes</button>
+    <button type="button" data-aba="consumo" class="aba-btn"><span>⛽</span>Consumo</button>
+    <button type="button" data-aba="historico" class="aba-btn"><span>🗓️</span>Histórico</button>
+    <button type="button" data-aba="ajuda" class="aba-btn"><span>❓</span>Ajuda</button>
+  </nav>
+
+  <!-- Área onde os formulários e diálogos são abertos -->
+  <div id="modal-fundo" class="modal-fundo oculto">
+    <div id="modal-caixa" class="modal-caixa" role="dialog" aria-modal="true"></div>
+  </div>
+  <div id="aviso" class="aviso oculto" role="status"></div>
+
+  <script>
+// ============================================================
+// Rotas de Entrega (versão standalone / PWA)
+// core.js — estado do app, salvamento no aparelho e utilidades.
+//
+// Os dados ficam no localStorage do navegador/celular de quem
+// usa. Nada é enviado para servidor nenhum, exceto as consultas
+// de endereço/rota ao OpenStreetMap (Nominatim) e ao OSRM.
+// ============================================================
+"use strict";
+
+const CHAVE_DADOS = "rotas-de-entrega:v1";
+
+// Estado padrão: começa vazio, só o estado (UF) pré-preenchido.
+function estadoInicial() {
+  return {
+    entregas: [],       // paradas de todos os dias
+    clientes: [],       // clientes assíduos
+    abastecimentos: [], // registros de combustível
+    config: {
+      estadoPadrao: "RS",
+      cidadePadrao: "",
+      consumoKmL: "",        // km por litro do veículo
+      precoCombustivel: "",  // R$ por litro
+      enderecoPartida: null, // { rotulo, lat, lng } opcional (base)
+    },
+    ultimoPlano: null, // { data, totalKm, totalMin, economiaKm, economiaMin }
+  };
+}
+
+let dados = carregarDados();
+
+function carregarDados() {
+  try {
+    const bruto = localStorage.getItem(CHAVE_DADOS);
+    if (!bruto) return estadoInicial();
+    const lido = JSON.parse(bruto);
+    const base = estadoInicial();
+    return {
+      ...base, ...lido,
+      config: { ...base.config, ...(lido.config || {}) },
+      entregas: Array.isArray(lido.entregas) ? lido.entregas : [],
+      clientes: Array.isArray(lido.clientes) ? lido.clientes : [],
+      abastecimentos: Array.isArray(lido.abastecimentos) ? lido.abastecimentos : [],
+    };
+  } catch (e) {
+    console.warn("Não foi possível ler os dados salvos:", e);
+    return estadoInicial();
+  }
+}
+
+function salvarDados() {
+  try {
+    localStorage.setItem(CHAVE_DADOS, JSON.stringify(dados));
+  } catch (e) {
+    mostrarAviso("Não foi possível salvar no aparelho (memória cheia?).");
+  }
+}
+
+// ---------- Utilidades gerais ----------
+function novoId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+function hojeISO() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function formatarData(iso) {
+  if (!iso) return "";
+  const [a, m, d] = iso.split("-").map(Number);
+  return new Date(a, m - 1, d).toLocaleDateString("pt-BR", {
+    weekday: "short", day: "2-digit", month: "2-digit", year: "numeric",
+  });
+}
+function escapar(texto) {
+  return String(texto ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+function numero(valor) {
+  const n = parseFloat(String(valor ?? "").replace(",", "."));
+  return Number.isFinite(n) ? n : NaN;
+}
+function formatarReais(valor) {
+  return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+function formatarKm(km) {
+  return km < 10 ? km.toFixed(1).replace(".", ",") + " km"
+                 : Math.round(km) + " km";
+}
+function formatarMinutos(min) {
+  const total = Math.round(min);
+  if (total < 60) return total + " min";
+  return Math.floor(total / 60) + "h" + String(total % 60).padStart(2, "0");
+}
+
+// ---------- Endereço e telefone ----------
+function enderecoTexto(e) {
+  const ruaNum = [e.rua, e.numero].filter(Boolean).join(", ");
+  return [ruaNum, e.complemento, e.bairro,
+          [e.cidade, e.estado].filter(Boolean).join(" - "), e.cep]
+    .filter(Boolean).join(" · ");
+}
+function bairroCidade(e) {
+  return [e.bairro, [e.cidade, e.estado].filter(Boolean).join(" - ")]
+    .filter(Boolean).join(" · ");
+}
+function telefoneDigitos(tel) {
+  let d = String(tel || "").replace(/\D/g, "");
+  if (d.startsWith("55") && d.length > 11) d = d.slice(2);
+  return d;
+}
+function linkMaps(e) {
+  const destino = (e.lat != null && e.lng != null)
+    ? `${e.lat},${e.lng}` : encodeURIComponent(enderecoTexto(e));
+  return `https://www.google.com/maps/dir/?api=1&destination=${destino}&travelmode=driving`;
+}
+function linkWaze(e) {
+  return (e.lat != null && e.lng != null)
+    ? `https://waze.com/ul?ll=${e.lat},${e.lng}&navigate=yes`
+    : `https://waze.com/ul?q=${encodeURIComponent(enderecoTexto(e))}&navigate=yes`;
+}
+function linkWhats(tel) {
+  const d = telefoneDigitos(tel);
+  return d ? `https://wa.me/55${d}` : "";
+}
+
+// ---------- Entregas ----------
+let dataSelecionada = hojeISO();
+
+function entregasDoDia(data) {
+  return dados.entregas
+    .filter((e) => e.data === data)
+    .sort((a, b) => a.ordem - b.ordem);
+}
+function pendentesDoDia(data) {
+  return entregasDoDia(data).filter((e) => e.status === "pendente");
+}
+function novaEntrega(campos) {
+  const doDia = entregasDoDia(campos.data || dataSelecionada);
+  return {
+    id: novoId(), nome: "", telefone: "", rua: "", numero: "",
+    complemento: "", bairro: "", cidade: "",
+    estado: dados.config.estadoPadrao || "", cep: "", observacao: "",
+    urgente: false, horario: "", status: "pendente",
+    data: dataSelecionada,
+    ordem: doDia.length ? Math.max(...doDia.map((e) => e.ordem)) + 1 : 1,
+    lat: null, lng: null, suspeito: false, confirmadoLonge: false,
+    ...campos,
+  };
+}
+function reordenarDia(data) {
+  entregasDoDia(data).forEach((e, i) => { e.ordem = i + 1; });
+}
+// Custo estimado de rodar `km` com a configuração atual.
+function custoDeKm(km) {
+  const kmL = numero(dados.config.consumoKmL);
+  const preco = numero(dados.config.precoCombustivel);
+  if (!(kmL > 0) || !(preco > 0)) return null;
+  const litros = km / kmL;
+  return { litros, reais: litros * preco };
+}
+// Aviso rápido na parte de baixo da tela.
+let avisoTimer = null;
+function mostrarAviso(mensagem) {
+  const el = document.getElementById("aviso");
+  el.textContent = mensagem;
+  el.classList.remove("oculto");
+  clearTimeout(avisoTimer);
+  avisoTimer = setTimeout(() => el.classList.add("oculto"), 3600);
+}
+
+// ============================================================
+// geo.js — localização, geocodificação (OpenStreetMap/Nominatim),
+// matriz de tempos/distâncias (OSRM) e planejamento da rota.
+//
+// Regra de segurança aprendida na prática: rua sem cidade NUNCA
+// é buscada no país inteiro (existe "Rua das Flores" em várias
+// cidades). A busca é ancorada na cidade informada ou perto da
+// localização atual; resultado a mais de 100 km da âncora é
+// marcado como "endereço suspeito" e fica fora do cálculo até
+// a pessoa confirmar.
+// ============================================================
+"use strict";
+
+const LIMITE_SUSPEITO_KM = 100;
+let localizacaoAtual = null; // { lat, lng } quando obtida
+
+function distanciaKm(a, b) {
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+  const s = Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+// Pede a localização do aparelho (com permissão do usuário).
+function obterLocalizacao() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error("Aparelho sem GPS."));
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        localizacaoAtual = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        resolve(localizacaoAtual);
+      },
+      () => reject(new Error("Não consegui pegar sua localização. Verifique a permissão de localização.")),
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+    );
+  });
+}
+
+// Monta a consulta de endereço a partir dos campos separados.
+function consultaEndereco(e) {
+  return [e.rua && e.numero ? `${e.rua}, ${e.numero}` : e.rua,
+          e.bairro, e.cidade, e.estado, e.cep, "Brasil"]
+    .filter(Boolean).join(", ");
+}
+
+// Geocodifica um endereço. `ancora` = {lat,lng} de referência
+// (localização atual, base ou primeira parada localizada).
+// Retorna { lat, lng, suspeito } ou null se não encontrar.
+async function geocodificar(endereco, ancora) {
+  const params = new URLSearchParams({
+    format: "jsonv2", limit: "1", countrycodes: "br",
+    q: consultaEndereco(endereco),
+  });
+  // Sem cidade informada, limita a busca a ~50 km ao redor da
+  // âncora em vez de procurar no Brasil inteiro.
+  if (!endereco.cidade && ancora) {
+    const d = 0.45; // ~50 km
+    params.set("viewbox",
+      `${ancora.lng - d},${ancora.lat + d},${ancora.lng + d},${ancora.lat - d}`);
+    params.set("bounded", "1");
+  } else if (ancora) {
+    const d = 0.6;
+    params.set("viewbox",
+      `${ancora.lng - d},${ancora.lat + d},${ancora.lng + d},${ancora.lat - d}`);
+  }
+  const resposta = await fetch(
+    "https://nominatim.openstreetmap.org/search?" + params.toString(),
+    { headers: { "Accept": "application/json" } }
+  );
+  if (!resposta.ok) throw new Error("Serviço de endereços indisponível agora.");
+  const lista = await resposta.json();
+  if (!lista.length) return null;
+  const ponto = { lat: parseFloat(lista[0].lat), lng: parseFloat(lista[0].lon) };
+  const suspeito = Boolean(ancora) &&
+    distanciaKm(ancora, ponto) > LIMITE_SUSPEITO_KM;
+  return { ...ponto, suspeito };
+}
+
+// Localiza as entregas que ainda não têm coordenadas.
+// Retorna { localizadas, naoEncontradas, suspeitas }.
+async function localizarEntregas(entregas, ancoraInicial) {
+  let ancora = ancoraInicial || localizacaoAtual ||
+    (dados.config.enderecoPartida || null);
+  const resultado = { localizadas: [], naoEncontradas: [], suspeitas: [] };
+  for (const entrega of entregas) {
+    if (entrega.lat != null && entrega.lng != null && !entrega.suspeito) {
+      if (!ancora) ancora = { lat: entrega.lat, lng: entrega.lng };
+      resultado.localizadas.push(entrega);
+      continue;
+    }
+    // Sem cidade e sem âncora, não dá para buscar com segurança.
+    if (!entrega.cidade && !ancora) {
+      resultado.naoEncontradas.push(entrega);
+      continue;
+    }
+    try {
+      const ponto = await geocodificar(entrega, ancora);
+      // Respeita o uso razoável do Nominatim (1 consulta/segundo).
+      await new Promise((r) => setTimeout(r, 1100));
+      if (!ponto) { resultado.naoEncontradas.push(entrega); continue; }
+      entrega.lat = ponto.lat; entrega.lng = ponto.lng;
+      entrega.suspeito = ponto.suspeito && !entrega.confirmadoLonge;
+      if (!ancora && !entrega.suspeito) ancora = ponto;
+      (entrega.suspeito ? resultado.suspeitas : resultado.localizadas)
+        .push(entrega);
+    } catch (e) {
+      resultado.naoEncontradas.push(entrega);
+    }
+  }
+  salvarDados();
+  return resultado;
+}
+
+// Matriz de tempos (min) e distâncias (km) pelas ruas, via OSRM.
+// `pontos[0]` é a partida; os demais são as paradas.
+async function matrizOSRM(pontos) {
+  const caminho = pontos.map((p) => `${p.lng},${p.lat}`).join(";");
+  const url = "https://router.project-osrm.org/table/v1/driving/" +
+    caminho + "?annotations=duration,distance";
+  const resposta = await fetch(url);
+  if (!resposta.ok) throw new Error("Serviço de rotas (OSRM) indisponível agora.");
+  const json = await resposta.json();
+  if (json.code !== "Ok") throw new Error("Não consegui calcular as rotas entre os endereços.");
+  return {
+    minutos: json.durations.map((linha) =>
+      linha.map((s) => (s == null ? Infinity : s / 60))),
+    km: json.distances.map((linha) =>
+      linha.map((m) => (m == null ? Infinity : m / 1000))),
+  };
+}
+
+// Custo de uma ordem de visita (índices na matriz, sem a partida).
+// Urgentes e com horário pesam mais para serem visitados antes.
+function custoOrdem(ordem, matriz, paradas) {
+  let atual = 0, minutos = 0, km = 0, peso = 0;
+  ordem.forEach((indice, posicao) => {
+    minutos += matriz.minutos[atual][indice];
+    km += matriz.km[atual][indice];
+    const parada = paradas[indice - 1];
+    if (parada.urgente) peso += posicao * 25;
+    if (parada.horario) peso += posicao * 10;
+    atual = indice;
+  });
+  return { minutos, km, total: minutos + peso };
+}
+
+// Melhor ordem: vizinho mais próximo + melhoria 2-opt.
+// Retorna { ordem (índices), atual, otimizada } comparando com
+// a ordem em que as paradas estão hoje.
+function planejarOrdem(matriz, paradas) {
+  const indices = paradas.map((_, i) => i + 1);
+  const atual = custoOrdem(indices, matriz, paradas);
+
+  // Vizinho mais próximo (com peso de urgência/horário).
+  const restantes = new Set(indices);
+  const ordem = [];
+  let posicaoAtual = 0;
+  while (restantes.size) {
+    let melhor = null, melhorCusto = Infinity;
+    for (const i of restantes) {
+      const parada = paradas[i - 1];
+      let c = matriz.minutos[posicaoAtual][i];
+      if (parada.urgente) c -= 20;
+      if (parada.horario) c -= 8;
+      if (c < melhorCusto) { melhorCusto = c; melhor = i; }
+    }
+    ordem.push(melhor); restantes.delete(melhor); posicaoAtual = melhor;
+  }
+  // 2-opt: troca trechos enquanto melhorar o custo total.
+  let melhorou = true;
+  while (melhorou) {
+    melhorou = false;
+    for (let i = 0; i < ordem.length - 1; i++) {
+      for (let j = i + 1; j < ordem.length; j++) {
+        const tentativa = [...ordem.slice(0, i),
+          ...ordem.slice(i, j + 1).reverse(), ...ordem.slice(j + 1)];
+        if (custoOrdem(tentativa, matriz, paradas).total <
+            custoOrdem(ordem, matriz, paradas).total - 0.01) {
+          ordem.splice(0, ordem.length, ...tentativa);
+          melhorou = true;
+        }
+      }
+    }
+  }
+  return { ordem, atual, otimizada: custoOrdem(ordem, matriz, paradas) };
+}
+
+// Melhor posição para encaixar uma entrega nova na rota atual.
+// `matriz` inclui partida (0), paradas atuais (1..n) e a nova
+// entrega por último (n+1). Retorna as opções comparadas.
+function analisarEncaixe(matriz, quantidadeParadas) {
+  const nova = quantidadeParadas + 1;
+  const sequenciaAtual = Array.from({ length: quantidadeParadas }, (_, i) => i + 1);
+  const custoSequencia = (seq) => {
+    let atual = 0, minutos = 0, km = 0;
+    for (const i of seq) {
+      minutos += matriz.minutos[atual][i];
+      km += matriz.km[atual][i];
+      atual = i;
+    }
+    return { minutos, km };
+  };
+  const base = custoSequencia(sequenciaAtual);
+  const opcoes = [];
+  for (let pos = 0; pos <= quantidadeParadas; pos++) {
+    const seq = [...sequenciaAtual.slice(0, pos), nova,
+                 ...sequenciaAtual.slice(pos)];
+    const custo = custoSequencia(seq);
+    opcoes.push({
+      posicao: pos, // 0 = ir agora; fim = deixar para o fim
+      acrescimoKm: custo.km - base.km,
+      acrescimoMin: custo.minutos - base.minutos,
+      totalKm: custo.km, totalMin: custo.minutos,
+    });
+  }
+  const melhor = opcoes.reduce((a, b) =>
+    (b.acrescimoMin < a.acrescimoMin ? b : a));
+  return {
+    melhor,
+    irAgora: opcoes[0],
+    deixarFim: opcoes[opcoes.length - 1],
+    // Desvio grande: vale avisar antes de aceitar o encaixe.
+    foraDoCaminho: melhor.acrescimoKm > 8 || melhor.acrescimoMin > 25,
+  };
+}
+
+// ============================================================
+// ocr.js — leitura de foto da nota/etiqueta no próprio aparelho
+// (Tesseract.js, OCR em português) e interpretação do texto.
+//
+// A foto NÃO sai do celular: o leitor é baixado uma vez (precisa
+// de internet na primeira leitura) e depois roda localmente.
+// O resultado sempre passa pela tela de conferência — nada é
+// salvo direto do OCR.
+// ============================================================
+"use strict";
+
+const URL_TESSERACT =
+  "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+let promessaTesseract = null;
+
+// Carrega a biblioteca de OCR só quando a foto é usada, para
+// não pesar a abertura do app.
+function carregarTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!promessaTesseract) {
+    promessaTesseract = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = URL_TESSERACT;
+      script.onload = () => resolve(window.Tesseract);
+      script.onerror = () => {
+        promessaTesseract = null;
+        reject(new Error("Sem internet para baixar o leitor de foto. " +
+          "Conecte-se uma vez para ativar a leitura; depois ela funciona no aparelho."));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return promessaTesseract;
+}
+
+// Lê o texto da imagem (arquivo da câmera/galeria).
+// `aoProgredir(0..1, etapa)` alimenta a barra de progresso.
+async function lerTextoDaFoto(arquivo, aoProgredir) {
+  const Tesseract = await carregarTesseract();
+  const { data } = await Tesseract.recognize(arquivo, "por", {
+    logger: (m) => {
+      if (aoProgredir && typeof m.progress === "number") {
+        aoProgredir(m.progress, m.status || "");
+      }
+    },
+  });
+  return (data.text || "").trim();
+}
+
+// ---------- Interpretação do texto (nota, etiqueta, WhatsApp) ----------
+const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS",
+  "MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
+const TIPOS_RUA = "(?:rua|r\\.|avenida|av\\.|travessa|tv\\.|estrada|rodovia|rod\\.|alameda|praça|pça\\.|beco|via|largo)";
+
+function limparLinha(linha) {
+  return linha.replace(/\s+/g, " ").replace(/^[\s\-–—•*·]+/, "").trim();
+}
+
+// Extrai telefone brasileiro de um texto, se houver.
+function extrairTelefone(texto) {
+  const m = texto.match(/(?:\+?55[\s.-]?)?\(?\d{2}\)?[\s.-]?9?\d{4}[\s.-]?\d{4}/);
+  return m ? m[0].trim() : "";
+}
+function extrairCep(texto) {
+  const m = texto.match(/\b\d{5}-?\d{3}\b/);
+  return m ? m[0] : "";
+}
+
+// Interpreta um bloco de texto (uma entrega) nos campos separados.
+function interpretarBloco(linhasBrutas) {
+  const linhas = linhasBrutas.map(limparLinha).filter(Boolean);
+  const texto = linhas.join("\n");
+  const campos = {
+    nome: "", telefone: extrairTelefone(texto), rua: "", numero: "",
+    complemento: "", bairro: "", cidade: "",
+    estado: (typeof dados !== "undefined" && dados.config.estadoPadrao) || "RS",
+    cep: extrairCep(texto), observacao: "",
+  };
+  const usadas = new Set();
+
+  linhas.forEach((linha, i) => {
+    const rotulo = linha.match(
+      /^(nome|destinat[aá]rio|cliente|endere[çc]o|bairro|cidade|cep|telefone|tel|celular|whatsapp|obs(?:erva[çc][aã]o)?|refer[êe]ncia|complemento)\s*[:\-]\s*(.+)$/i);
+    if (rotulo) {
+      const chave = rotulo[1].toLowerCase(), valor = rotulo[2].trim();
+      usadas.add(i);
+      if (/nome|destinat|cliente/.test(chave)) campos.nome = valor;
+      else if (chave === "bairro") campos.bairro = valor;
+      else if (chave === "cidade") campos.cidade = valor;
+      else if (chave === "cep") campos.cep = extrairCep(valor) || valor;
+      else if (/telefone|tel|celular|whatsapp/.test(chave)) campos.telefone = valor;
+      else if (/obs|refer/.test(chave)) campos.observacao = valor;
+      else if (chave === "complemento") campos.complemento = valor;
+      else if (/endere/.test(chave)) linhas[i] = valor, usadas.delete(i);
+    }
+  });
+
+  // Cidade/UF no formato "Sua Cidade - RS" ou "Sua Cidade/RS".
+  const cidadeUf = texto.match(new RegExp(
+    "([A-Za-zÀ-ÿ' ]{2,40})\\s*[-/]\\s*(" + UFS.join("|") + ")\\b"));
+  if (cidadeUf) {
+    if (!campos.cidade) campos.cidade = cidadeUf[1].trim().replace(/^.*[,;]\s*/, "");
+    campos.estado = cidadeUf[2];
+  }
+
+  // Rua e número: "Rua das Flores, 123 - Centro", "Av. Brasil nº 456",
+  // "Rua das Flores 78", "Estrada Velha, s/n".
+  const reTipoRua = new RegExp("\\b" + TIPOS_RUA + "\\s+", "i");
+  linhas.forEach((linha, i) => {
+    if (campos.rua || usadas.has(i)) return;
+    const inicio = linha.search(reTipoRua);
+    if (inicio < 0) return;
+    usadas.add(i);
+    let resto = linha.slice(inicio).trim();
+    // Separa o bairro que vem depois de " - " no fim da linha.
+    const partesTraco = resto.split(/\s+[-–—]\s+/);
+    if (partesTraco.length > 1) {
+      resto = partesTraco[0].trim();
+      const possivelBairro = partesTraco.slice(1).join(" - ").trim();
+      if (!campos.bairro && possivelBairro &&
+          possivelBairro.toLowerCase() !== campos.cidade.toLowerCase() &&
+          !new RegExp("^(" + UFS.join("|") + ")\\b").test(possivelBairro)) {
+        campos.bairro = possivelBairro
+          .replace(/\s*[-/]\s*[A-Z]{2}\b.*$/, "").trim();
+      }
+    }
+    const partes = resto.split(",").map((p) => p.trim()).filter(Boolean);
+    campos.rua = partes[0]
+      .replace(/\s+n[ºo.]?\s*\d{1,6}\s*$/i, "")
+      .replace(/\s+\d{1,6}\s*$/, (trecho) => {
+        if (!campos.numero) campos.numero = trecho.trim();
+        return "";
+      }).trim();
+    for (const parte of partes.slice(1)) {
+      const num = parte.match(/^(?:n[ºo.]?\s*)?(\d{1,6})\b\s*(.*)$/i);
+      if (num && !campos.numero) {
+        campos.numero = num[1];
+        if (num[2] && !campos.bairro) campos.bairro = num[2].trim();
+      } else if (/^s\/?n\b|sem n[úu]mero/i.test(parte)) {
+        campos.numero = "s/n";
+      } else if (!campos.bairro &&
+                 parte.toLowerCase() !== campos.cidade.toLowerCase()) {
+        campos.bairro = parte.replace(/\s*[-/]\s*[A-Z]{2}\b.*$/, "").trim();
+      }
+    }
+    if (!campos.numero && /s\/?n|sem n[úu]mero/i.test(linha)) {
+      campos.numero = "s/n";
+    }
+  });
+
+  // Complemento comum: apto, casa, fundos, bloco, sala, loja...
+  const compl = texto.match(
+    /\b(ap(?:to|artamento)?\.?\s*\d+|casa\s*\d*|fundos|bloco\s*\w+|sala\s*\d+|loja\s*\d+|galp[aã]o\s*\d*)\b/i);
+  if (compl && !campos.complemento) campos.complemento = compl[1].trim();
+
+  // Nome: primeira linha que não é endereço/telefone/CEP/cidade.
+  if (!campos.nome) {
+    for (let i = 0; i < linhas.length; i++) {
+      const linha = linhas[i];
+      if (usadas.has(i)) continue;
+      if (extrairTelefone(linha) || extrairCep(linha)) continue;
+      if (new RegExp("^" + TIPOS_RUA + "\\b", "i").test(linha)) continue;
+      if (campos.cidade && linha.toLowerCase().includes(campos.cidade.toLowerCase())) continue;
+      if (/^(entrega|pedido|nota|nf|romaneio)\b/i.test(linha)) continue;
+      campos.nome = linha.replace(/\s*[-–—]\s*$/, "").trim();
+      usadas.add(i);
+      break;
+    }
+  }
+  // Linhas curtas restantes: a primeira costuma ser o bairro e a
+  // seguinte, a cidade (ex.: lista "Nome - Rua, 1 - Bairro - Cidade").
+  const restantes = linhas.filter((linha, i) =>
+    !usadas.has(i) && !extrairTelefone(linha) && !extrairCep(linha) &&
+    linha.length <= 40 && !/\d{4,}/.test(linha) &&
+    linha.toLowerCase() !== campos.cidade.toLowerCase() &&
+    !new RegExp("[-/]\\s*(" + UFS.join("|") + ")\\s*$").test(linha));
+  for (const linha of restantes) {
+    const limpa = linha.replace(/^bairro\s*[:\-]?\s*/i, "").trim();
+    if (!campos.bairro) campos.bairro = limpa;
+    else if (!campos.cidade && limpa.toLowerCase() !== campos.bairro.toLowerCase()) {
+      campos.cidade = limpa.replace(/\s*[-/]\s*[A-Z]{2}\b.*$/, "").trim();
+      break;
+    }
+  }
+  return campos;
+}
+
+// Interpreta o texto inteiro; se houver várias entregas
+// (blocos separados por linha em branco, ou várias ruas),
+// devolve uma lista para conferência.
+function interpretarTexto(texto) {
+  const blocos = String(texto || "").split(/\n\s*\n/)
+    .map((b) => b.split("\n")).filter((b) => b.some((l) => l.trim()));
+  const reRua = new RegExp("^" + TIPOS_RUA + "\\b", "i");
+  const temRua = (linhas) => linhas.some((l) => reRua.test(limparLinha(l)));
+
+  if (blocos.length > 1 && blocos.filter(temRua).length > 1) {
+    return blocos.filter((b) => temRua(b) || extrairTelefone(b.join(" ")))
+      .map(interpretarBloco);
+  }
+  const linhas = String(texto || "").split("\n");
+  const ruas = linhas.filter((l) => reRua.test(limparLinha(l))).length;
+  if (ruas > 1) {
+    // Várias ruas sem separação: corta antes do nome de cada uma.
+    const segmentos = [];
+    let atual = [];
+    for (const linha of linhas) {
+      if (reRua.test(limparLinha(linha)) && temRua(atual)) {
+        const nomeProxima = atual.length &&
+          !reRua.test(limparLinha(atual[atual.length - 1])) &&
+          !extrairTelefone(atual[atual.length - 1])
+          ? atual.pop() : null;
+        segmentos.push(atual);
+        atual = nomeProxima ? [nomeProxima, linha] : [linha];
+      } else {
+        atual.push(linha);
+      }
+    }
+    if (atual.some((l) => l.trim())) segmentos.push(atual);
+    return segmentos.map(interpretarBloco);
+  }
+  // Lista colada no formato "Nome - Rua X, 123 - Bairro - Cidade - telefone":
+  const linhasLista = linhas.map(limparLinha).filter(Boolean);
+  if (linhasLista.length > 1 &&
+      linhasLista.filter((l) => reRua.test(l) ||
+        new RegExp("\\b" + TIPOS_RUA + "\\b", "i").test(l)).length ===
+        linhasLista.length) {
+    return linhasLista.map((linha) =>
+      interpretarBloco(linha.split(/\s+[-–—]\s+/)));
+  }
+  return [interpretarBloco(linhas)];
+}
+
+// Procura cliente assíduo que combine com o que foi lido
+// (telefone, nome ou rua+número).
+function reconhecerCliente(campos) {
+  if (typeof dados === "undefined") return null;
+  const tel = telefoneDigitos(campos.telefone);
+  const normalizar = (s) => String(s || "").toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  return dados.clientes.find((c) =>
+    (tel && telefoneDigitos(c.telefone) === tel) ||
+    (campos.nome && normalizar(c.nome) === normalizar(campos.nome)) ||
+    (campos.rua && campos.numero &&
+     normalizar(c.rua) === normalizar(campos.rua) &&
+     String(c.numero) === String(campos.numero))
+  ) || null;
+}
+
+// ============================================================
+// render.js — desenho das quatro abas (Rota, Clientes,
+// Consumo e Histórico). Os cliques são tratados em main.js
+// por delegação, usando os atributos data-acao.
+// ============================================================
+"use strict";
+
+let abaAtual = "rota";
+let buscaClientes = "";
+
+function mostrarAba(nome) {
+  abaAtual = nome;
+  document.querySelectorAll(".aba").forEach((el) =>
+    el.classList.toggle("ativa", el.id === "aba-" + nome));
+  document.querySelectorAll(".aba-btn").forEach((el) =>
+    el.classList.toggle("ativa", el.dataset.aba === nome));
+  const subtitulos = {
+    rota: "Sua rota do dia", clientes: "Clientes assíduos",
+    consumo: "Combustível e custo", historico: "Rotas anteriores",
+    ajuda: "Tutorial de uso",
+  };
+  document.getElementById("topo-subtitulo").textContent = subtitulos[nome];
+  renderizar();
+}
+
+function renderizar() {
+  if (abaAtual === "rota") renderizarRota();
+  else if (abaAtual === "clientes") renderizarClientes();
+  else if (abaAtual === "consumo") renderizarConsumo();
+  else if (abaAtual === "ajuda") renderizarAjuda();
+  else renderizarHistorico();
+}
+
+// ---------- Aba Rota ----------
+function botoesNavegacao(e) {
+  const tel = telefoneDigitos(e.telefone);
+  return `<div class="acoes-parada">
+    <a class="btn btn-maps" target="_blank" rel="noopener" href="${linkMaps(e)}">🗺️ Maps</a>
+    <a class="btn btn-waze" target="_blank" rel="noopener" href="${linkWaze(e)}">🚗 Waze</a>
+    ${tel ? `<a class="btn btn-ligar" href="tel:+55${tel}">📞 Ligar</a>
+    <a class="btn btn-whats" target="_blank" rel="noopener" href="${linkWhats(e.telefone)}">💬 Whats</a>`
+    : `<span class="btn" aria-hidden="true">📞 —</span><span class="btn" aria-hidden="true">💬 —</span>`}
+  </div>`;
+}
+
+function cartaoParada(e, posicao, ehProxima) {
+  const statusRotulo = { pendente: "", entregue: "✅ Entregue", problema: "⚠️ Problema" }[e.status];
+  return `<article class="cartao ${ehProxima ? "proxima" : ""}">
+    <div class="parada ${e.status !== "pendente" ? "feita" : ""}">
+      <div class="ordem">${posicao}</div>
+      <div class="info">
+        <div class="nome">${escapar(e.nome || "Sem nome")}
+          ${e.urgente ? '<span class="etiqueta urgente">URGENTE</span>' : ""}
+          ${e.horario ? `<span class="etiqueta">🕐 ${escapar(e.horario)}</span>` : ""}
+          ${statusRotulo ? `<span class="etiqueta ${e.status}">${statusRotulo}</span>` : ""}
+        </div>
+        <div class="endereco">${escapar([e.rua, e.numero].filter(Boolean).join(", ") || "Endereço não informado")}${e.complemento ? " · " + escapar(e.complemento) : ""}</div>
+        <div class="bairro-cidade">📍 ${escapar(bairroCidade(e) || "Bairro/cidade não informados")}</div>
+        ${e.telefone ? `<div class="bairro-cidade">📞 ${escapar(e.telefone)}</div>` : ""}
+        ${e.observacao ? `<div class="bairro-cidade">📝 ${escapar(e.observacao)}</div>` : ""}
+        ${e.suspeito ? `<div class="alerta vermelho">⚠️ <strong>Endereço suspeito:</strong>
+          localizado a mais de ${LIMITE_SUSPEITO_KM} km da sua região. Confira a cidade;
+          ele fica fora do cálculo da rota até você confirmar.
+          <div class="linha-acoes"><button class="btn" data-acao="confirmar-longe" data-id="${e.id}">Está certo, usar mesmo assim</button></div></div>` : ""}
+      </div>
+      <div class="mini-acoes" style="flex-direction:column">
+        <button data-acao="subir" data-id="${e.id}" aria-label="Subir na ordem">⬆️</button>
+        <button data-acao="descer" data-id="${e.id}" aria-label="Descer na ordem">⬇️</button>
+        <button data-acao="editar-entrega" data-id="${e.id}" aria-label="Editar">✏️</button>
+      </div>
+    </div>
+    ${botoesNavegacao(e)}
+    <div class="acoes-status">
+      <button class="btn" data-acao="status" data-status="entregue" data-id="${e.id}">✅ Entregue</button>
+      <button class="btn" data-acao="status" data-status="problema" data-id="${e.id}">⚠️ Problema</button>
+      <button class="btn" data-acao="status" data-status="pendente" data-id="${e.id}">↩️ Pendente</button>
+    </div>
+  </article>`;
+}
+
+function renderizarRota() {
+  const entregas = entregasDoDia(dataSelecionada);
+  const pendentes = entregas.filter((e) => e.status === "pendente");
+  const entregues = entregas.filter((e) => e.status === "entregue").length;
+  const proxima = pendentes[0];
+  const plano = dados.ultimoPlano && dados.ultimoPlano.data === dataSelecionada
+    ? dados.ultimoPlano : null;
+  const custo = plano ? custoDeKm(plano.totalKm) : null;
+
+  document.getElementById("aba-rota").innerHTML = `
+    <div class="barra-data">
+      <button class="btn" data-acao="dia-anterior" aria-label="Dia anterior">‹</button>
+      <input type="date" id="campo-data" value="${dataSelecionada}" aria-label="Data da rota" />
+      <button class="btn" data-acao="dia-seguinte" aria-label="Próximo dia">›</button>
+      <button class="btn" data-acao="hoje">Hoje</button>
+    </div>
+    <p class="texto-cinza" style="margin:0 0 10px">${escapar(formatarData(dataSelecionada))}</p>
+
+    <div class="cartao resumo">
+      <div><span class="num">${entregas.length}</span><span class="rotulo">paradas</span></div>
+      <div><span class="num">${entregues}</span><span class="rotulo">entregues</span></div>
+      <div><span class="num">${pendentes.length}</span><span class="rotulo">restantes</span></div>
+    </div>
+
+    ${plano ? `<div class="cartao">
+      <h3>🧭 Rota planejada</h3>
+      <div>${formatarKm(plano.totalKm)} · ${formatarMinutos(plano.totalMin)} de deslocamento estimado
+      ${plano.economiaKm > 0.05 ? `<br>💚 Economia vs. ordem anterior: ${formatarKm(plano.economiaKm)} e ${formatarMinutos(plano.economiaMin)}` : ""}
+      ${custo ? `<br>⛽ ${custo.litros.toFixed(1).replace(".", ",")} L · <strong>${formatarReais(custo.reais)}</strong> na rota` : ""}
+      </div>
+      <p class="texto-cinza">Estimativa pelas ruas, sem trânsito ao vivo. O Maps/Waze considera o trânsito na navegação.</p>
+    </div>` : ""}
+
+    <button class="btn btn-principal btn-bloco btn-grande" data-acao="planejar" ${pendentes.length < 2 ? "disabled" : ""}>
+      🧭 Planejar melhor rota
+    </button>
+    <div class="grade-2" style="margin-top:10px">
+      <button class="btn btn-grande" data-acao="foto">📷 Foto da nota/etiqueta</button>
+      <button class="btn btn-grande" data-acao="colar">📋 Colar lista</button>
+      <button class="btn" data-acao="nova-entrega">➕ Adicionar entrega</button>
+      <button class="btn" data-acao="encaixar">📌 Encaixar entrega nova</button>
+      <button class="btn" data-acao="de-cliente">👥 De cliente salvo</button>
+      <button class="btn" data-acao="localizacao">📍 Minha localização</button>
+      <button class="btn" data-acao="abrir-ajuda">❓ Como usar o app</button>
+    </div>
+    ${localizacaoAtual ? `<p class="texto-cinza">📍 Localização obtida — usada como ponto de partida do planejamento.</p>` : ""}
+
+    <h2 style="margin:18px 0 10px">${proxima ? "Próxima parada e ordem da rota" : "Paradas"}</h2>
+    ${entregas.length
+      ? entregas.map((e, i) => cartaoParada(e, i + 1, proxima && e.id === proxima.id)).join("")
+      : `<div class="cartao vazio"><span class="emoji">📦</span>
+          Nenhuma entrega neste dia.<br>
+          Tire uma <strong>foto da nota/etiqueta</strong>, cole a lista do WhatsApp
+          ou adicione manualmente.</div>`}
+  `;
+}
+
+// ---------- Aba Clientes ----------
+function renderizarClientes() {
+  const termo = buscaClientes.toLowerCase();
+  const lista = dados.clientes
+    .filter((c) => !termo || (c.nome + " " + c.bairro + " " + c.cidade)
+      .toLowerCase().includes(termo))
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  document.getElementById("aba-clientes").innerHTML = `
+    <button class="btn btn-principal btn-bloco btn-grande" data-acao="novo-cliente">➕ Novo cliente</button>
+    <div style="height:12px"></div>
+    <input class="busca" id="busca-clientes" type="search" placeholder="🔎 Buscar cliente, bairro ou cidade"
+      value="${escapar(buscaClientes)}" aria-label="Buscar clientes" />
+    ${lista.length ? lista.map((c) => `
+      <article class="cartao">
+        <div class="nome" style="font-weight:700;font-size:16px">${escapar(c.nome)}</div>
+        <div class="endereco" style="font-size:14px">${escapar([c.rua, c.numero].filter(Boolean).join(", "))}${c.complemento ? " · " + escapar(c.complemento) : ""}</div>
+        <div class="bairro-cidade" style="color:var(--cinza);font-size:13px">📍 ${escapar(bairroCidade(c))}${c.telefone ? " · 📞 " + escapar(c.telefone) : ""}</div>
+        ${c.observacao ? `<div style="color:var(--cinza);font-size:13px">📝 ${escapar(c.observacao)}</div>` : ""}
+        <div class="linha-acoes">
+          <button class="btn btn-principal" data-acao="cliente-para-rota" data-id="${c.id}">➕ Adicionar à rota</button>
+          <button class="btn" data-acao="editar-cliente" data-id="${c.id}">✏️ Editar</button>
+        </div>
+      </article>`).join("")
+    : `<div class="cartao vazio"><span class="emoji">👥</span>
+        ${dados.clientes.length ? "Nenhum cliente encontrado na busca."
+          : "Nenhum cliente salvo ainda.<br>Salve os clientes assíduos para adicionar à rota com um toque, sem digitar o endereço de novo."}
+      </div>`}`;
+  const busca = document.getElementById("busca-clientes");
+  busca.addEventListener("input", () => {
+    buscaClientes = busca.value;
+    const pos = busca.selectionStart;
+    renderizarClientes();
+    const novo = document.getElementById("busca-clientes");
+    novo.focus(); novo.setSelectionRange(pos, pos);
+  });
+}
+
+// ---------- Aba Consumo ----------
+function consumoReal() {
+  const comKm = dados.abastecimentos
+    .filter((a) => numero(a.hodometro) > 0 && numero(a.litros) > 0)
+    .sort((a, b) => numero(a.hodometro) - numero(b.hodometro));
+  if (comKm.length < 2) return null;
+  const km = numero(comKm[comKm.length - 1].hodometro) - numero(comKm[0].hodometro);
+  const litros = comKm.slice(1).reduce((s, a) => s + numero(a.litros), 0);
+  return km > 0 && litros > 0 ? km / litros : null;
+}
+
+function renderizarConsumo() {
+  const cfg = dados.config;
+  const plano = dados.ultimoPlano;
+  const custo = plano ? custoDeKm(plano.totalKm) : null;
+  const paradasPlano = plano ? entregasDoDia(plano.data).length : 0;
+  const real = consumoReal();
+  const limite30 = new Date(); limite30.setDate(limite30.getDate() - 30);
+  const recentes = dados.abastecimentos.filter((a) =>
+    new Date(a.data + "T12:00:00") >= limite30);
+  const gasto30 = recentes.reduce((s, a) => s + (numero(a.valor) || 0), 0);
+  const litros30 = recentes.reduce((s, a) => s + (numero(a.litros) || 0), 0);
+  const lista = [...dados.abastecimentos]
+    .sort((a, b) => b.data.localeCompare(a.data));
+
+  document.getElementById("aba-consumo").innerHTML = `
+    <div class="cartao">
+      <h2>⛽ Veículo e combustível</h2>
+      <form id="form-consumo">
+        <div class="linha-campos iguais">
+          ${campo("Consumo (km por litro)", "consumoKmL", cfg.consumoKmL,
+                  'inputmode="decimal" placeholder="Ex.: 12,5"')}
+          ${campo("Preço do litro (R$)", "precoCombustivel", cfg.precoCombustivel,
+                  'inputmode="decimal" placeholder="Ex.: 5,89"')}
+        </div>
+        <button class="btn btn-principal btn-bloco" type="submit">Salvar</button>
+      </form>
+      ${real ? `<p>📊 Consumo real pelos abastecimentos: <strong>${real.toFixed(1).replace(".", ",")} km/L</strong>
+        <button class="btn" data-acao="usar-consumo-real" data-valor="${real.toFixed(2)}" style="min-height:40px;padding:6px 12px">Usar este valor</button></p>` : ""}
+    </div>
+
+    <div class="cartao">
+      <h2>🧾 Custo da rota planejada</h2>
+      ${plano ? `<p style="margin:4px 0">${formatarData(plano.data)} · ${formatarKm(plano.totalKm)} · ${formatarMinutos(plano.totalMin)}</p>
+        ${custo ? `<div class="resumo">
+            <div><span class="num">${custo.litros.toFixed(1).replace(".", ",")} L</span><span class="rotulo">combustível</span></div>
+            <div><span class="num">${formatarReais(custo.reais)}</span><span class="rotulo">custo da rota</span></div>
+            <div><span class="num">${paradasPlano ? formatarReais(custo.reais / paradasPlano) : "—"}</span><span class="rotulo">por entrega</span></div>
+          </div>
+          ${plano.economiaKm > 0.05 && custoDeKm(plano.economiaKm)
+            ? `<p>💚 A rota planejada economizou ${formatarKm(plano.economiaKm)} ≈ <strong>${formatarReais(custoDeKm(plano.economiaKm).reais)}</strong> vs. ordem anterior.</p>` : ""}`
+        : `<p class="texto-cinza">Informe o consumo e o preço do combustível acima para ver litros e custo em R$.</p>`}`
+      : `<p class="texto-cinza">Planeje uma rota na aba Rota para ver distância, litros e custo aqui.</p>`}
+    </div>
+
+    <div class="cartao">
+      <h2>🛢️ Abastecimentos</h2>
+      <p style="margin:4px 0">Últimos 30 dias: <strong>${formatarReais(gasto30)}</strong> · ${litros30.toFixed(1).replace(".", ",")} L</p>
+      <button class="btn btn-principal btn-bloco" data-acao="novo-abastecimento">➕ Registrar abastecimento</button>
+      ${lista.length ? `<ul class="lista-simples">${lista.map((a) => `
+        <li><strong>${formatarData(a.data)}</strong> · ${escapar(a.litros)} L · ${formatarReais(numero(a.valor) || 0)}
+          ${a.hodometro ? `· hodômetro ${escapar(a.hodometro)} km` : ""}
+          <button class="btn btn-perigo" data-acao="excluir-abastecimento" data-id="${a.id}" style="min-height:36px;padding:4px 10px;float:right">Excluir</button>
+        </li>`).join("")}</ul>`
+      : `<p class="texto-cinza">Registre litros, valor e hodômetro a cada abastecimento para o app calcular seu consumo real.</p>`}
+    </div>`;
+  document.getElementById("form-consumo").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    Object.assign(dados.config, lerFormulario(ev.target));
+    salvarDados(); renderizar();
+    mostrarAviso("Consumo e preço salvos.");
+  });
+}
+
+// ---------- Aba Histórico ----------
+function renderizarHistorico() {
+  const porData = {};
+  dados.entregas.forEach((e) => { (porData[e.data] ||= []).push(e); });
+  const datas = Object.keys(porData).sort().reverse();
+  document.getElementById("aba-historico").innerHTML = datas.length
+    ? datas.map((data) => {
+        const lista = porData[data];
+        const feitas = lista.filter((e) => e.status === "entregue").length;
+        const problemas = lista.filter((e) => e.status === "problema").length;
+        return `<article class="cartao">
+          <h3>${escapar(formatarData(data))}</h3>
+          <p style="margin:4px 0">${lista.length} paradas · ✅ ${feitas} entregues
+            ${problemas ? `· ⚠️ ${problemas} com problema` : ""}
+            · ${lista.length - feitas - problemas} pendentes</p>
+          <p class="texto-cinza">${lista.map((e) => escapar(e.nome || e.rua || "Parada")).join(" · ")}</p>
+          <button class="btn btn-bloco" data-acao="abrir-dia" data-data="${data}">Abrir este dia</button>
+        </article>`;
+      }).join("")
+    : `<div class="cartao vazio"><span class="emoji">🗓️</span>
+        Nenhuma rota registrada ainda. Os dias anteriores aparecem aqui.</div>`;
+}
+
+// ============================================================
+// forms.js — formulários e diálogos: entrega, cliente,
+// abastecimento, colar lista, foto (OCR), planejamento,
+// encaixe, configurações e backup.
+// ============================================================
+"use strict";
+
+// ---------- Modal genérico ----------
+function abrirModal(html) {
+  document.getElementById("modal-caixa").innerHTML = html;
+  document.getElementById("modal-fundo").classList.remove("oculto");
+}
+function fecharModal() {
+  document.getElementById("modal-fundo").classList.add("oculto");
+  document.getElementById("modal-caixa").innerHTML = "";
+}
+function topoModal(titulo) {
+  return `<div class="modal-topo"><h2>${titulo}</h2>
+    <button class="fechar" data-acao="fechar-modal" aria-label="Fechar">✕</button></div>`;
+}
+function campo(rotulo, nome, valor, extras = "") {
+  return `<label class="campo">${rotulo}
+    <input name="${nome}" value="${escapar(valor ?? "")}" ${extras} /></label>`;
+}
+function lerFormulario(form) {
+  const valores = {};
+  new FormData(form).forEach((v, k) => { valores[k] = String(v).trim(); });
+  form.querySelectorAll('input[type="checkbox"]').forEach((c) => {
+    valores[c.name] = c.checked;
+  });
+  return valores;
+}
+
+// Campos de endereço separados (rua, número, complemento,
+// bairro, cidade, estado, CEP) — usados em entrega e cliente.
+function camposEndereco(e) {
+  return `
+    ${campo("Rua / Avenida", "rua", e.rua, 'placeholder="Ex.: Rua das Flores" autocomplete="street-address"')}
+    <div class="linha-campos">
+      ${campo("Número", "numero", e.numero, 'inputmode="numeric" placeholder="Ex.: 123"')}
+      ${campo("Complemento", "complemento", e.complemento, 'placeholder="Apto, casa, fundos..."')}
+    </div>
+    ${campo("Bairro", "bairro", e.bairro)}
+    <div class="linha-campos">
+      ${campo("Cidade", "cidade", e.cidade, 'placeholder="Ex.: Sua Cidade"')}
+      ${campo("Estado (UF)", "estado", e.estado || dados.config.estadoPadrao,
+              'maxlength="2" style="text-transform:uppercase" placeholder="RS"')}
+    </div>
+    ${campo("CEP", "cep", e.cep, 'inputmode="numeric" placeholder="00000-000"')}`;
+}
+
+function limparCoordenadasSeMudou(entrega, novos) {
+  const mudou = ["rua", "numero", "bairro", "cidade", "estado", "cep"]
+    .some((k) => (entrega[k] || "") !== (novos[k] || ""));
+  if (mudou) {
+    entrega.lat = null; entrega.lng = null;
+    entrega.suspeito = false; entrega.confirmadoLonge = false;
+  }
+}
+
+// ---------- Formulário de entrega ----------
+// `aoSalvar(entrega)` permite fluxos especiais (encaixe, foto).
+function formularioEntrega(entrega, titulo, aoSalvar) {
+  abrirModal(`${topoModal(titulo)}
+    <form id="form-entrega">
+      ${campo("Nome do cliente", "nome", entrega.nome, 'placeholder="Quem recebe"')}
+      ${campo("Telefone / WhatsApp", "telefone", entrega.telefone,
+              'type="tel" inputmode="tel" placeholder="(51) 99999-9999"')}
+      ${camposEndereco(entrega)}
+      ${campo("Observação", "observacao", entrega.observacao,
+              'placeholder="Ponto de referência, deixar na portaria..."')}
+      <div class="linha-campos iguais">
+        ${campo("Horário (se tiver)", "horario", entrega.horario, 'type="time"')}
+        <label class="check" style="align-self:end">
+          <input type="checkbox" name="urgente" ${entrega.urgente ? "checked" : ""} />
+          🔴 Urgente</label>
+      </div>
+      <div class="linha-acoes">
+        ${entrega.id && dados.entregas.some((e) => e.id === entrega.id)
+          ? `<button type="button" class="btn btn-perigo" data-acao="excluir-entrega" data-id="${entrega.id}">Excluir</button>
+             <button type="button" class="btn" data-acao="salvar-como-cliente" data-id="${entrega.id}">👥 Salvar cliente</button>` : ""}
+        <button type="submit" class="btn btn-principal">Salvar entrega</button>
+      </div>
+    </form>`);
+  document.getElementById("form-entrega").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const valores = lerFormulario(ev.target);
+    valores.estado = (valores.estado || "").toUpperCase();
+    if (!valores.nome && !valores.rua) {
+      mostrarAviso("Informe pelo menos o nome ou a rua.");
+      return;
+    }
+    aoSalvar(valores);
+  });
+}
+
+function salvarEntregaExistente(id, valores) {
+  const entrega = dados.entregas.find((e) => e.id === id);
+  if (!entrega) return;
+  limparCoordenadasSeMudou(entrega, valores);
+  Object.assign(entrega, valores);
+  salvarDados(); fecharModal(); renderizar();
+  mostrarAviso("Entrega salva.");
+}
+
+function adicionarEntrega(valores, posicao) {
+  const entrega = novaEntrega(valores);
+  dados.entregas.push(entrega);
+  if (posicao != null) {
+    const pendentes = pendentesDoDia(entrega.data)
+      .filter((e) => e.id !== entrega.id);
+    const ordemFinal = [...pendentes.slice(0, posicao), entrega,
+                        ...pendentes.slice(posicao)];
+    const feitas = entregasDoDia(entrega.data)
+      .filter((e) => e.status !== "pendente");
+    [...feitas, ...ordemFinal].forEach((e, i) => { e.ordem = i + 1; });
+  } else {
+    reordenarDia(entrega.data);
+  }
+  salvarDados();
+  return entrega;
+}
+
+// ---------- Cliente assíduo ----------
+function formularioCliente(cliente, titulo) {
+  abrirModal(`${topoModal(titulo)}
+    <form id="form-cliente">
+      ${campo("Nome", "nome", cliente.nome)}
+      ${campo("Telefone / WhatsApp", "telefone", cliente.telefone, 'type="tel" inputmode="tel"')}
+      ${camposEndereco(cliente)}
+      ${campo("Observação", "observacao", cliente.observacao,
+              'placeholder="Ponto de referência, deixar na portaria..."')}
+      <div class="linha-acoes">
+        ${cliente.id ? `<button type="button" class="btn btn-perigo" data-acao="excluir-cliente" data-id="${cliente.id}">Excluir</button>` : ""}
+        <button type="submit" class="btn btn-principal">Salvar cliente</button>
+      </div>
+    </form>`);
+  document.getElementById("form-cliente").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const valores = lerFormulario(ev.target);
+    valores.estado = (valores.estado || "").toUpperCase();
+    if (!valores.nome) { mostrarAviso("Informe o nome do cliente."); return; }
+    const tel = telefoneDigitos(valores.telefone);
+    const duplicado = tel && dados.clientes.find((c) =>
+      c.id !== cliente.id && telefoneDigitos(c.telefone) === tel);
+    if (duplicado) {
+      mostrarAviso(`Já existe cliente com esse telefone: ${duplicado.nome}.`);
+      return;
+    }
+    if (cliente.id) Object.assign(cliente, valores);
+    else dados.clientes.push({ id: novoId(), ...valores });
+    salvarDados(); fecharModal(); renderizar();
+    mostrarAviso("Cliente salvo.");
+  });
+}
+
+function clienteParaEntrega(cliente) {
+  const { id, ...campos } = cliente;
+  return adicionarEntrega({ ...campos, data: dataSelecionada });
+}
+
+// Salva (ou reconhece) cliente a partir de uma parada da rota.
+function salvarComoCliente(entrega) {
+  const existente = reconhecerCliente(entrega);
+  if (existente) {
+    mostrarAviso(`Esse cliente já está salvo: ${existente.nome}.`);
+    return;
+  }
+  const { id, status, data, ordem, lat, lng, suspeito,
+          confirmadoLonge, urgente, horario, ...campos } = entrega;
+  dados.clientes.push({ id: novoId(), ...campos });
+  salvarDados();
+  mostrarAviso("Cliente salvo para as próximas entregas.");
+}
+
+// ---------- Abastecimento ----------
+function formularioAbastecimento() {
+  abrirModal(`${topoModal("Registrar abastecimento")}
+    <form id="form-abastecimento">
+      ${campo("Data", "data", hojeISO(), 'type="date"')}
+      <div class="linha-campos iguais">
+        ${campo("Litros", "litros", "", 'inputmode="decimal" placeholder="Ex.: 32,5"')}
+        ${campo("Valor total (R$)", "valor", "", 'inputmode="decimal" placeholder="Ex.: 191,40"')}
+      </div>
+      ${campo("Hodômetro (km)", "hodometro", "", 'inputmode="numeric" placeholder="Ex.: 84500"')}
+      <button class="btn btn-principal btn-bloco btn-grande" type="submit">Salvar abastecimento</button>
+    </form>`);
+  document.getElementById("form-abastecimento").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const v = lerFormulario(ev.target);
+    if (!(numero(v.litros) > 0)) { mostrarAviso("Informe os litros abastecidos."); return; }
+    dados.abastecimentos.push({ id: novoId(), ...v });
+    salvarDados(); fecharModal(); renderizar();
+    mostrarAviso("Abastecimento registrado.");
+  });
+}
+
+// ---------- Conferência (colar lista / foto lida) ----------
+// Nada entra na rota sem passar por aqui: a pessoa confere e
+// corrige nome, endereço e telefone antes de salvar.
+let revisao = null; // { itens: [...], textoLido, fotoUrl }
+
+function abrirRevisao(itens, textoLido, fotoUrl) {
+  revisao = { itens, textoLido: textoLido || "", fotoUrl: fotoUrl || "" };
+  desenharRevisao();
+}
+
+function desenharRevisao() {
+  const { itens, textoLido, fotoUrl } = revisao;
+  abrirModal(`${topoModal(itens.length > 1
+      ? `Confira as ${itens.length} entregas` : "Confira a entrega")}
+    ${fotoUrl ? `<img class="foto-previa" src="${fotoUrl}" alt="Foto da nota ou etiqueta" />` : ""}
+    <p class="texto-cinza">Confira os dados antes de salvar. Toque em
+      <strong>Corrigir</strong> para ajustar qualquer campo.</p>
+    ${itens.map((item, i) => {
+      const cliente = reconhecerCliente(item);
+      return `<div class="cartao">
+        <label class="check">
+          <input type="checkbox" data-revisao-incluir="${i}" checked />
+          <strong>${escapar(item.nome || "Sem nome")}</strong>
+        </label>
+        <div>${escapar([item.rua, item.numero].filter(Boolean).join(", ") || "Rua não identificada")}${item.complemento ? " · " + escapar(item.complemento) : ""}</div>
+        <div class="bairro-cidade" style="color:var(--cinza)">📍 ${escapar(bairroCidade(item) || "Bairro/cidade não identificados")}${item.cep ? " · CEP " + escapar(item.cep) : ""}</div>
+        ${item.telefone ? `<div style="color:var(--cinza)">📞 ${escapar(item.telefone)}</div>` : ""}
+        ${cliente ? `<div class="alerta">👥 Cliente conhecido: <strong>${escapar(cliente.nome)}</strong>.
+          <div class="linha-acoes"><button class="btn" data-acao="usar-cliente-revisao" data-indice="${i}" data-id="${cliente.id}">Usar dados salvos do cliente</button></div></div>` : ""}
+        <div class="linha-acoes">
+          <button class="btn" data-acao="corrigir-revisao" data-indice="${i}">✏️ Corrigir</button>
+        </div>
+      </div>`;
+    }).join("")}
+    ${textoLido ? `<details><summary>Ver texto reconhecido</summary>
+      <div class="texto-lido">${escapar(textoLido)}</div></details>` : ""}
+    <div class="linha-acoes">
+      <button class="btn" data-acao="foto">📷 Outra foto</button>
+      <button class="btn btn-principal" data-acao="salvar-revisao">Salvar na rota</button>
+    </div>`);
+}
+
+function salvarRevisao() {
+  const marcados = [...document.querySelectorAll("[data-revisao-incluir]")]
+    .filter((c) => c.checked).map((c) => Number(c.dataset.revisaoIncluir));
+  if (!marcados.length) { mostrarAviso("Marque pelo menos uma entrega."); return; }
+  marcados.forEach((i) => adicionarEntrega(
+    { ...revisao.itens[i], data: dataSelecionada }));
+  const total = marcados.length;
+  revisao = null;
+  fecharModal(); mostrarAba("rota");
+  mostrarAviso(total === 1 ? "Entrega adicionada à rota."
+                           : `${total} entregas adicionadas à rota.`);
+}
+
+// ---------- Colar lista (WhatsApp etc.) ----------
+function abrirColarLista() {
+  abrirModal(`${topoModal("Colar lista de entregas")}
+    <p class="texto-cinza">Cole a mensagem do WhatsApp ou a lista de entregas.
+      Uma entrega por linha ou separadas por linha em branco, por exemplo:<br>
+      <em>Maria Silva - Rua das Flores, 123 - Centro - Sua Cidade - (51) 99999-9999</em></p>
+    <form id="form-colar">
+      <label class="campo">Texto da lista
+        <textarea name="texto" placeholder="Cole aqui..."></textarea></label>
+      <button class="btn btn-principal btn-bloco btn-grande" type="submit">Ler e conferir</button>
+    </form>`);
+  document.getElementById("form-colar").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const texto = lerFormulario(ev.target).texto;
+    if (!texto) { mostrarAviso("Cole o texto primeiro."); return; }
+    abrirRevisao(interpretarTexto(texto), texto, "");
+  });
+}
+
+// ---------- Foto da nota/etiqueta (OCR no aparelho) ----------
+function abrirFoto() {
+  const entrada = document.createElement("input");
+  entrada.type = "file";
+  entrada.accept = "image/*";
+  entrada.capture = "environment"; // abre a câmera traseira no celular
+  entrada.addEventListener("change", () => {
+    const arquivo = entrada.files && entrada.files[0];
+    if (arquivo) processarFoto(arquivo);
+  });
+  entrada.click();
+}
+
+async function processarFoto(arquivo) {
+  const fotoUrl = URL.createObjectURL(arquivo);
+  abrirModal(`${topoModal("Lendo a foto...")}
+    <img class="foto-previa" src="${fotoUrl}" alt="Foto da nota ou etiqueta" />
+    <p id="ocr-etapa">Preparando o leitor de texto...</p>
+    <progress id="ocr-progresso" max="1" value="0"></progress>
+    <p class="texto-cinza">🔒 A foto é lida no seu próprio aparelho e
+      <strong>não é enviada para nenhum servidor</strong>. Na primeira
+      leitura é preciso internet para baixar o leitor (uma vez só).</p>`);
+  try {
+    const texto = await lerTextoDaFoto(arquivo, (fracao, etapa) => {
+      const barra = document.getElementById("ocr-progresso");
+      const rotulo = document.getElementById("ocr-etapa");
+      if (barra) barra.value = fracao;
+      if (rotulo) rotulo.textContent =
+        etapa.includes("recogniz") ? "Lendo o texto da foto..."
+        : etapa.includes("load") || etapa.includes("initial")
+          ? "Baixando/preparando o leitor (primeira vez)..."
+          : "Lendo a foto...";
+    });
+    if (!texto || texto.replace(/\W/g, "").length < 8) {
+      throw new Error("Não consegui ler texto nessa foto. Tente uma foto " +
+        "mais nítida, bem iluminada e de frente para a etiqueta — ou digite/cole os dados abaixo.");
+    }
+    abrirRevisao(interpretarTexto(texto), texto, fotoUrl);
+  } catch (erro) {
+    // Falha do OCR: mantém a foto na tela e oferece o caminho manual.
+    abrirModal(`${topoModal("Não consegui ler a foto")}
+      <img class="foto-previa" src="${fotoUrl}" alt="Foto da nota ou etiqueta" />
+      <div class="alerta vermelho">${escapar(erro.message || "Erro na leitura da foto.")}</div>
+      <p class="texto-cinza">Você pode tentar outra foto ou digitar/colar
+        os dados que estão na nota:</p>
+      <form id="form-foto-manual">
+        <label class="campo">Dados da nota/etiqueta
+          <textarea name="texto" placeholder="Nome - Rua, número - Bairro - Cidade - telefone"></textarea></label>
+        <div class="linha-acoes">
+          <button type="button" class="btn" data-acao="foto">📷 Tentar outra foto</button>
+          <button type="submit" class="btn btn-principal">Ler e conferir</button>
+        </div>
+      </form>`);
+    document.getElementById("form-foto-manual")
+      .addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const texto = lerFormulario(ev.target).texto;
+        if (!texto) { mostrarAviso("Digite os dados ou tente outra foto."); return; }
+        abrirRevisao(interpretarTexto(texto), texto, fotoUrl);
+      });
+  }
+}
+
+// ---------- Planejar melhor rota ----------
+let planoPendente = null;
+
+function abrirPlanejar() {
+  const base = dados.config.enderecoPartida;
+  abrirModal(`${topoModal("Planejar melhor rota")}
+    <p class="texto-cinza">Calcula a ordem das paradas pendentes com menor
+      tempo e distância pelas ruas (estimativa, sem trânsito ao vivo).
+      Você confere a economia antes de aplicar.</p>
+    <p><strong>De onde você está saindo?</strong></p>
+    <div class="linha-acoes" style="flex-direction:column">
+      <button class="btn btn-principal btn-bloco btn-grande" data-acao="planejar-de" data-de="localizacao">📍 Minha localização atual</button>
+      ${base ? `<button class="btn btn-bloco" data-acao="planejar-de" data-de="base">🏠 ${escapar(base.rotulo || "Endereço de partida salvo")}</button>` : ""}
+      <button class="btn btn-bloco" data-acao="planejar-de" data-de="primeira">1️⃣ Da primeira parada da lista</button>
+    </div>
+    <p class="texto-cinza">Endereço sem cidade é buscado perto de você, nunca
+      no país inteiro. Resultado a mais de ${LIMITE_SUSPEITO_KM} km é marcado
+      como suspeito e fica fora do cálculo.</p>`);
+}
+
+async function executarPlanejamento(deOnde) {
+  abrirModal(`${topoModal("Planejando...")}
+    <p>📍 Localizando endereços e calculando as rotas pelas ruas.
+       Pode levar alguns segundos...</p>
+    <progress max="1"></progress>`);
+  try {
+    let partida = null;
+    if (deOnde === "localizacao") partida = await obterLocalizacao();
+    else if (deOnde === "base") partida = dados.config.enderecoPartida;
+
+    const pendentes = pendentesDoDia(dataSelecionada);
+    const { localizadas, naoEncontradas, suspeitas } =
+      await localizarEntregas(pendentes, partida);
+    if (localizadas.length < 2) {
+      throw new Error("Preciso localizar pelo menos 2 paradas para planejar. " +
+        "Confira cidade/estado dos endereços e tente de novo.");
+    }
+    if (!partida) partida = { lat: localizadas[0].lat, lng: localizadas[0].lng };
+    const matriz = await matrizOSRM([partida,
+      ...localizadas.map((e) => ({ lat: e.lat, lng: e.lng }))]);
+    const { ordem, atual, otimizada } = planejarOrdem(matriz, localizadas);
+    planoPendente = {
+      ids: ordem.map((i) => localizadas[i - 1].id),
+      totalKm: otimizada.km, totalMin: otimizada.minutos,
+      economiaKm: Math.max(0, atual.km - otimizada.km),
+      economiaMin: Math.max(0, atual.minutos - otimizada.minutos),
+    };
+    const custo = custoDeKm(otimizada.km);
+    const economiaReais = custoDeKm(planoPendente.economiaKm);
+    abrirModal(`${topoModal("Melhor ordem encontrada")}
+      <div class="resumo">
+        <div><span class="num">${formatarKm(otimizada.km)}</span><span class="rotulo">distância</span></div>
+        <div><span class="num">${formatarMinutos(otimizada.minutos)}</span><span class="rotulo">deslocamento</span></div>
+        <div><span class="num">${custo ? formatarReais(custo.reais) : "—"}</span><span class="rotulo">combustível</span></div>
+      </div>
+      <p>Ordem atual: ${formatarKm(atual.km)} · ${formatarMinutos(atual.minutos)}<br>
+      💚 <strong>Economia: ${formatarKm(planoPendente.economiaKm)} e
+      ${formatarMinutos(planoPendente.economiaMin)}</strong>
+      ${economiaReais ? `≈ ${formatarReais(economiaReais.reais)}` : ""}</p>
+      <ol>${planoPendente.ids.map((id) => {
+        const e = localizadas.find((x) => x.id === id);
+        return `<li><strong>${escapar(e.nome || "Sem nome")}</strong> —
+          ${escapar(bairroCidade(e))}${e.urgente ? " 🔴" : ""}</li>`;
+      }).join("")}</ol>
+      ${suspeitas.length ? `<div class="alerta vermelho">⚠️ Fora do cálculo
+        (endereço suspeito, confira a cidade): ${suspeitas.map((e) => escapar(e.nome || e.rua)).join(", ")}</div>` : ""}
+      ${naoEncontradas.length ? `<div class="alerta">Não localizei:
+        ${naoEncontradas.map((e) => escapar(e.nome || e.rua)).join(", ")}.
+        Elas ficam no fim da lista, na ordem atual.</div>` : ""}
+      <div class="linha-acoes">
+        <button class="btn" data-acao="fechar-modal">Manter ordem atual</button>
+        <button class="btn btn-principal" data-acao="aplicar-plano">Aplicar esta ordem</button>
+      </div>`);
+  } catch (erro) {
+    abrirModal(`${topoModal("Não consegui planejar")}
+      <div class="alerta vermelho">${escapar(erro.message)}</div>
+      <div class="linha-acoes"><button class="btn btn-principal" data-acao="fechar-modal">Entendi</button></div>`);
+  }
+}
+
+function aplicarPlano() {
+  if (!planoPendente) return;
+  const doDia = entregasDoDia(dataSelecionada);
+  const porId = Object.fromEntries(doDia.map((e) => [e.id, e]));
+  const planejadas = planoPendente.ids.map((id) => porId[id]).filter(Boolean);
+  const restantes = doDia.filter((e) => !planoPendente.ids.includes(e.id));
+  const feitas = restantes.filter((e) => e.status !== "pendente");
+  const outrasPendentes = restantes.filter((e) => e.status === "pendente");
+  [...feitas, ...planejadas, ...outrasPendentes]
+    .forEach((e, i) => { e.ordem = i + 1; });
+  dados.ultimoPlano = { data: dataSelecionada, ...planoPendente };
+  delete dados.ultimoPlano.ids;
+  planoPendente = null;
+  salvarDados(); fecharModal(); renderizar();
+  mostrarAviso("Rota planejada aplicada. Boa entrega! 🚚");
+}
+
+// ---------- Encaixar entrega nova no meio da rota ----------
+let encaixePendente = null; // { valores, analise }
+
+function abrirEncaixar() {
+  formularioEntrega(novaEntrega({}), "Encaixar entrega nova", async (valores) => {
+    const pendentes = pendentesDoDia(dataSelecionada);
+    if (!pendentes.length) {
+      adicionarEntrega({ ...valores, data: dataSelecionada });
+      fecharModal(); renderizar();
+      mostrarAviso("Entrega adicionada (rota estava vazia).");
+      return;
+    }
+    abrirModal(`${topoModal("Calculando o melhor encaixe...")}
+      <p>📍 Considerando onde você está e as paradas que faltam...</p>
+      <progress max="1"></progress>`);
+    try {
+      let partida = localizacaoAtual;
+      if (!partida) {
+        try { partida = await obterLocalizacao(); }
+        catch (e) { partida = dados.config.enderecoPartida; }
+      }
+      const nova = novaEntrega({ ...valores, data: dataSelecionada });
+      const { localizadas, suspeitas } =
+        await localizarEntregas([...pendentes, nova], partida);
+      const novaLocalizada = localizadas.find((e) => e.id === nova.id);
+      if (!novaLocalizada) {
+        throw new Error(suspeitas.some((e) => e.id === nova.id)
+          ? "O endereço novo foi localizado muito longe da sua região (suspeito). Confira a cidade antes de encaixar."
+          : "Não consegui localizar o endereço novo. Confira rua, cidade e estado.");
+      }
+      const atuais = pendentes.filter((e) =>
+        localizadas.some((l) => l.id === e.id));
+      if (!partida) partida = { lat: atuais[0].lat, lng: atuais[0].lng };
+      const matriz = await matrizOSRM([partida,
+        ...atuais.map((e) => ({ lat: e.lat, lng: e.lng })),
+        { lat: nova.lat, lng: nova.lng }]);
+      const analise = analisarEncaixe(matriz, atuais.length);
+      encaixePendente = { valores, nova, analise, atuais };
+      mostrarOpcoesEncaixe();
+    } catch (erro) {
+      abrirModal(`${topoModal("Não consegui calcular o encaixe")}
+        <div class="alerta vermelho">${escapar(erro.message)}</div>
+        <p>Quer adicionar mesmo assim, no fim da rota?</p>
+        <div class="linha-acoes">
+          <button class="btn" data-acao="fechar-modal">Cancelar</button>
+          <button class="btn btn-principal" data-acao="encaixe-fim-sem-calculo">Adicionar no fim</button>
+        </div>`);
+      encaixePendente = { valores, analise: null };
+    }
+  });
+}
+
+function descricaoOpcao(rotulo, opcao) {
+  const custo = custoDeKm(Math.max(0, opcao.acrescimoKm));
+  return `<strong>${rotulo}</strong><br>
+    +${formatarKm(Math.max(0, opcao.acrescimoKm))} ·
+    +${formatarMinutos(Math.max(0, opcao.acrescimoMin))}
+    ${custo ? `· +${formatarReais(custo.reais)}` : ""}`;
+}
+
+function mostrarOpcoesEncaixe() {
+  const { nova, analise, atuais } = encaixePendente;
+  const pos = analise.melhor.posicao;
+  const onde = pos === 0 ? "logo agora, antes de todas"
+    : pos >= atuais.length ? "no fim da rota"
+    : `depois de ${atuais[pos - 1].nome || "parada " + pos}`;
+  abrirModal(`${topoModal("Onde encaixar a entrega nova?")}
+    <p><strong>${escapar(nova.nome || "Nova entrega")}</strong> —
+       ${escapar(bairroCidade(nova))}</p>
+    ${analise.foraDoCaminho ? `<div class="alerta vermelho">⚠️
+      <strong>Fora do caminho:</strong> mesmo no melhor encaixe, essa entrega
+      adiciona ${formatarKm(analise.melhor.acrescimoKm)} e
+      ${formatarMinutos(analise.melhor.acrescimoMin)}. Vale avaliar deixar
+      para depois ou agrupar com outras entregas daquela região.</div>` : ""}
+    <div class="linha-acoes" style="flex-direction:column;align-items:stretch">
+      <button class="btn btn-principal btn-bloco" data-acao="encaixe-melhor">
+        📌 Encaixar ${escapar(onde)}<br>
+        <small>${descricaoOpcao("Acréscimo", analise.melhor).replace(/<[^>]+>/g, " ")}</small></button>
+      <button class="btn btn-bloco" data-acao="encaixe-agora">🚀 Ir agora (antes de todas) — ${descricaoOpcao("", analise.irAgora).replace(/<[^>]+>/g, " ")}</button>
+      <button class="btn btn-bloco" data-acao="encaixe-fim">🏁 Deixar para o fim — ${descricaoOpcao("", analise.deixarFim).replace(/<[^>]+>/g, " ")}</button>
+      <button class="btn btn-bloco" data-acao="fechar-modal">Cancelar</button>
+    </div>`);
+}
+
+function concluirEncaixe(posicao) {
+  if (!encaixePendente) return;
+  const { valores, nova } = encaixePendente;
+  const entrega = adicionarEntrega(
+    { ...valores, data: dataSelecionada,
+      lat: nova ? nova.lat : null, lng: nova ? nova.lng : null },
+    posicao);
+  encaixePendente = null;
+  fecharModal(); mostrarAba("rota");
+  mostrarAviso(`Entrega encaixada: ${entrega.nome || entrega.rua}.`);
+}
+
+// ---------- Escolher cliente salvo para a rota ----------
+function abrirEscolherCliente() {
+  if (!dados.clientes.length) {
+    abrirModal(`${topoModal("Clientes salvos")}
+      <div class="vazio"><span class="emoji">👥</span>
+        Nenhum cliente salvo ainda. Cadastre na aba Clientes ou salve a
+        partir de uma parada da rota.</div>
+      <button class="btn btn-principal btn-bloco" data-acao="novo-cliente">➕ Cadastrar cliente</button>`);
+    return;
+  }
+  abrirModal(`${topoModal("Adicionar cliente à rota")}
+    ${[...dados.clientes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+      .map((c) => `<div class="cartao">
+        <strong>${escapar(c.nome)}</strong>
+        <div style="color:var(--cinza);font-size:13px">📍 ${escapar(bairroCidade(c))}</div>
+        <div class="linha-acoes">
+          <button class="btn btn-principal" data-acao="cliente-para-rota" data-id="${c.id}">➕ Adicionar à rota de ${formatarData(dataSelecionada)}</button>
+        </div></div>`).join("")}`);
+}
+
+// ---------- Configurações e backup ----------
+function abrirConfiguracoes() {
+  const cfg = dados.config;
+  const base = cfg.enderecoPartida;
+  abrirModal(`${topoModal("Configurações")}
+    <form id="form-config">
+      <div class="linha-campos iguais">
+        ${campo("Estado padrão (UF)", "estadoPadrao", cfg.estadoPadrao,
+                'maxlength="2" style="text-transform:uppercase"')}
+        ${campo("Cidade padrão (opcional)", "cidadePadrao", cfg.cidadePadrao,
+                'placeholder="Deixe vazio se varia"')}
+      </div>
+      <p class="texto-cinza">Cidade e estado pré-preenchem os cadastros novos.
+        Deixe a cidade vazia se você entrega em várias cidades.</p>
+      <button class="btn btn-principal btn-bloco" type="submit">Salvar configurações</button>
+    </form>
+    <hr style="border:0;border-top:1px solid var(--borda);margin:18px 0" />
+    <h3>🏠 Endereço de partida (base)</h3>
+    <p class="texto-cinza">${base
+      ? "Salvo: " + escapar(base.rotulo || "localização salva")
+      : "Opcional: salve onde você costuma sair (casa, depósito) para planejar a rota a partir daí."}</p>
+    <div class="linha-acoes">
+      <button class="btn" data-acao="salvar-base-localizacao">📍 Usar minha localização atual</button>
+      ${base ? `<button class="btn btn-perigo" data-acao="apagar-base">Apagar base</button>` : ""}
+    </div>
+    <hr style="border:0;border-top:1px solid var(--borda);margin:18px 0" />
+    <h3>💾 Backup dos dados</h3>
+    <p class="texto-cinza">Os dados ficam salvos neste aparelho. Exporte o
+      backup para não perder nada ao trocar de celular, e importe no aparelho novo.</p>
+    <div class="linha-acoes">
+      <button class="btn" data-acao="exportar-backup">⬇️ Exportar backup</button>
+      <button class="btn" data-acao="importar-backup">⬆️ Importar backup</button>
+    </div>`);
+  document.getElementById("form-config").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const v = lerFormulario(ev.target);
+    dados.config.estadoPadrao = (v.estadoPadrao || "").toUpperCase();
+    dados.config.cidadePadrao = v.cidadePadrao;
+    salvarDados(); fecharModal();
+    mostrarAviso("Configurações salvas.");
+  });
+}
+
+function exportarBackup() {
+  const blob = new Blob([JSON.stringify(dados, null, 2)],
+    { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `rotas-de-entrega-backup-${hojeISO()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  mostrarAviso("Backup exportado. Guarde o arquivo em local seguro.");
+}
+
+function importarBackup() {
+  const entrada = document.createElement("input");
+  entrada.type = "file";
+  entrada.accept = "application/json,.json";
+  entrada.addEventListener("change", async () => {
+    const arquivo = entrada.files && entrada.files[0];
+    if (!arquivo) return;
+    try {
+      const lido = JSON.parse(await arquivo.text());
+      if (!Array.isArray(lido.entregas) || !Array.isArray(lido.clientes)) {
+        throw new Error("formato inválido");
+      }
+      if (!confirm("Importar o backup substitui os dados atuais deste aparelho. Continuar?")) return;
+      dados = { ...estadoInicial(), ...lido,
+        config: { ...estadoInicial().config, ...(lido.config || {}) } };
+      salvarDados(); fecharModal(); renderizar();
+      mostrarAviso("Backup importado com sucesso.");
+    } catch (e) {
+      mostrarAviso("Arquivo de backup inválido.");
+    }
+  });
+  entrada.click();
+}
+
+// ============================================================
+// ajuda.js — tutorial de uso para leigos (aba Ajuda).
+// Linguagem simples, passo a passo numerado, exemplos fictícios.
+// Pacote simples: index.html + sw.js + manifest.webmanifest + icons/.
+// ============================================================
+"use strict";
+
+const SECOES_AJUDA = [
+  { id: "github", icone: "☁️", titulo: "Colocar o app no GitHub (só 4 itens)",
+    html: `
+    <p>O app inteiro são só <strong>4 itens</strong>:
+      <strong>index.html</strong>, <strong>sw.js</strong>,
+      <strong>manifest.webmanifest</strong> e a pasta
+      <strong>icons</strong>. É só subir esses 4 no GitHub, uma vez,
+      e o app ganha um link próprio para abrir e instalar no celular.</p>
+    <h3>Passo a passo</h3>
+    <ol>
+      <li>Descompacte o arquivo <strong>.zip</strong> no computador.
+        Dentro dele estão os 4 itens acima, soltos.</li>
+      <li>Entre em <strong>github.com</strong> e faça login
+        (se não tiver conta, crie uma grátis).</li>
+      <li>Toque no <strong>+</strong> no canto da tela e depois em
+        <strong>New repository</strong> (novo repositório).</li>
+      <li>Dê um nome, por exemplo <strong>rotas-de-entrega</strong>,
+        deixe marcado <strong>Public</strong> e toque em
+        <strong>Create repository</strong>.</li>
+      <li>Na página que abrir, toque no link
+        <strong>“uploading an existing file”</strong>
+        (enviar um arquivo existente).</li>
+      <li>Arraste para a página os <strong>4 itens</strong>:
+        <strong>index.html</strong>, <strong>sw.js</strong>,
+        <strong>manifest.webmanifest</strong> e a pasta
+        <strong>icons</strong> inteira.</li>
+      <li>Espere carregar e toque no botão verde
+        <strong>Commit changes</strong>.</li>
+      <li>Toque em <strong>Settings</strong> (configurações) e depois
+        em <strong>Pages</strong>, no menu do lado.</li>
+      <li>Em <strong>Branch</strong>, escolha <strong>main</strong> e
+        toque em <strong>Save</strong>.</li>
+      <li>Espere 1 ou 2 minutos e recarregue a página. Vai aparecer
+        o link do seu app. Abra esse link no celular e instale
+        (veja a próxima seção, “Começando”).</li>
+    </ol>
+    <div class="dica">⚠️ <strong>Erro mais comum:</strong> subir o
+      arquivo <strong>.zip fechado</strong>, ou subir uma
+      <strong>pasta com os arquivos dentro</strong> dela. Aí o GitHub
+      não acha o <strong>index.html</strong> na raiz e o link abre
+      página de erro. O certo: descompactar primeiro e subir os
+      4 itens soltos, direto na raiz do repositório.</div>
+    <p>Para atualizar o app no futuro, é só subir o
+      <strong>index.html</strong> novo por cima do antigo, do mesmo
+      jeito. Seus dados (entregas, clientes, consumo) ficam salvos
+      no celular e não se perdem na atualização.</p>` },
+  { id: "comecando", icone: "🚀", titulo: "Começando",
+    html: `
+    <p>Este app organiza suas entregas do dia e calcula a ordem que
+      gasta <strong>menos tempo e menos combustível</strong>.</p>
+    <h3>Baixar o app no celular</h3>
+    <ol>
+      <li>Abra o link do app no <strong>Chrome</strong> do celular.</li>
+      <li>Toque no botão <strong>⬇ Baixar app</strong> no topo da tela,
+        se ele aparecer.</li>
+      <li>Se o botão não aparecer, toque nos <strong>três pontinhos ⋮</strong>
+        do Chrome e escolha <strong>Instalar aplicativo</strong> ou
+        <strong>Adicionar à tela inicial</strong>.</li>
+      <li>Confirme. Um ícone novo aparece na tela inicial do celular.
+        Daí em diante, abra o app por esse ícone.</li>
+    </ol>
+    <p>No iPhone: abra o link no Safari, toque em
+      <strong>Compartilhar</strong> e depois em
+      <strong>Adicionar à Tela de Início</strong>.</p>
+    <h3>Permissões que o celular vai pedir</h3>
+    <ol>
+      <li><strong>Localização:</strong> toque em <strong>Permitir</strong>.
+        É assim que o app sabe onde você está para planejar a rota.
+        Sem isso, ele não reconhece seu ponto de partida.</li>
+      <li><strong>Câmera:</strong> toque em <strong>Permitir</strong> quando
+        for tirar foto da nota ou etiqueta.</li>
+    </ol>
+    <div class="dica">💡 <strong>Dica:</strong> o estado <strong>RS</strong>
+      já vem preenchido nos cadastros. Você só precisa informar a cidade
+      de cada entrega. Se um dia quiser trocar, toque na engrenagem
+      <strong>⚙️</strong> no topo da tela.</div>
+    <h3>As abas do app (embaixo da tela)</h3>
+    <ul>
+      <li><strong>🗺️ Rota</strong> — as entregas do dia.</li>
+      <li><strong>👥 Clientes</strong> — clientes que você atende sempre.</li>
+      <li><strong>⛽ Consumo</strong> — combustível e custo.</li>
+      <li><strong>🗓️ Histórico</strong> — rotas dos dias anteriores.</li>
+      <li><strong>❓ Ajuda</strong> — este tutorial.</li>
+    </ul>` },
+  { id: "montar-rota", icone: "📦", titulo: "Montar a rota do dia (4 jeitos)",
+    html: `
+    <p>Na aba <strong>Rota</strong>, você coloca as entregas do dia de
+      4 jeitos. Use o que for mais rápido na hora.</p>
+    <h3>Jeito 1 — Foto da nota ou etiqueta 📷 (o mais prático)</h3>
+    <ol>
+      <li>Toque em <strong>📷 Foto da nota/etiqueta</strong>.</li>
+      <li>Tire a foto da nota ou etiqueta (ou escolha uma foto da galeria).</li>
+      <li>Espere o app ler o texto. Na primeira vez demora um pouco,
+        porque ele baixa o leitor. Precisa de internet só nessa primeira vez.</li>
+      <li>Confira os dados na tela e toque em <strong>Salvar na rota</strong>.</li>
+    </ol>
+    <p>A foto é lida no seu próprio celular. Ela
+      <strong>não vai para nenhum servidor</strong>.</p>
+    <h3>Jeito 2 — Colar lista do WhatsApp 📋</h3>
+    <ol>
+      <li>No WhatsApp, copie a mensagem com as entregas
+        (segure o dedo na mensagem e toque em Copiar).</li>
+      <li>No app, toque em <strong>📋 Colar lista</strong>.</li>
+      <li>Segure o dedo na caixa de texto e toque em <strong>Colar</strong>.</li>
+      <li>Toque em <strong>Ler e conferir</strong>, confira e salve.</li>
+    </ol>
+    <div class="exemplo">Exemplo de lista que funciona bem:<br>
+      <em>Maria Silva - Rua das Flores, 123 - Centro - Sua Cidade -
+      (51) 99999-9999</em><br>Uma entrega por linha.</div>
+    <h3>Jeito 3 — Cliente salvo 👥</h3>
+    <ol>
+      <li>Toque em <strong>👥 De cliente salvo</strong>.</li>
+      <li>Ache o cliente na lista e toque em
+        <strong>➕ Adicionar à rota</strong>. Pronto, sem digitar nada.</li>
+    </ol>
+    <h3>Jeito 4 — Digitar na mão ➕</h3>
+    <ol>
+      <li>Toque em <strong>➕ Adicionar entrega</strong>.</li>
+      <li>Preencha os campos (explicados abaixo) e toque em
+        <strong>Salvar entrega</strong>.</li>
+    </ol>
+    <h3>O que é cada campo</h3>
+    <ul>
+      <li><strong>Nome do cliente</strong> — quem vai receber.</li>
+      <li><strong>Telefone / WhatsApp</strong> — para ligar ou mandar mensagem.</li>
+      <li><strong>Rua / Avenida</strong> — só o nome da rua, sem o número.
+        Ex.: Rua das Flores.</li>
+      <li><strong>Número</strong> — o número da casa ou prédio. Ex.: 123.</li>
+      <li><strong>Complemento</strong> — apartamento, casa dos fundos,
+        bloco... Se não tiver, deixe vazio.</li>
+      <li><strong>Bairro</strong> — o bairro da entrega.</li>
+      <li><strong>Cidade</strong> — a cidade da entrega. Não esqueça:
+        rua com o mesmo nome existe em várias cidades.</li>
+      <li><strong>Estado (UF)</strong> — já vem <strong>RS</strong>.
+        Só troque se a entrega for em outro estado.</li>
+      <li><strong>CEP</strong> — se souber, ajuda a acertar o endereço.
+        Se não souber, pode deixar vazio.</li>
+      <li><strong>Observação</strong> — ponto de referência, “deixar na
+        portaria”, “tocar a campainha”...</li>
+      <li><strong>Horário</strong> — só se a entrega tiver hora marcada.</li>
+      <li><strong>🔴 Urgente</strong> — marque se for urgente. O app
+        leva isso em conta ao planejar a rota.</li>
+    </ul>` },
+  { id: "conferir", icone: "👀", titulo: "Conferir antes de salvar",
+    html: `
+    <p>Depois da foto ou da lista colada, o app mostra a tela
+      <strong>“Confira a entrega”</strong>. Nada entra na rota antes
+      dessa conferência. É rapidinho e evita ir parar no endereço errado.</p>
+    <ol>
+      <li>Olhe o <strong>nome</strong>, a <strong>rua e o número</strong>,
+        o <strong>bairro</strong> e a <strong>cidade</strong>.</li>
+      <li>Se algo estiver errado ou faltando, toque em
+        <strong>✏️ Corrigir</strong> e arrume o campo.</li>
+      <li>Se a foto tiver várias entregas, todas aparecem na tela.
+        Desmarque a caixinha das que você não quer salvar.</li>
+      <li>Se aparecer <strong>“Cliente conhecido”</strong>, toque em
+        <strong>Usar dados salvos do cliente</strong> para aproveitar
+        o endereço que já está cadastrado.</li>
+      <li>Estando tudo certo, toque em <strong>Salvar na rota</strong>.</li>
+    </ol>
+    <h3>Foto boa lê certo. Foto ruim erra.</h3>
+    <ul>
+      <li>Foto <strong>de frente</strong> para a etiqueta, sem inclinar.</li>
+      <li><strong>Boa luz</strong>, sem sombra do celular em cima do texto.</li>
+      <li>Perto o bastante para o texto ficar <strong>grande e nítido</strong>.</li>
+      <li>Texto <strong>impresso</strong> lê bem. Letra de mão pode errar —
+        confira com mais atenção.</li>
+    </ul>
+    <div class="dica">💡 <strong>Erros mais comuns da leitura:</strong>
+      número trocado (1 virar 7, 0 virar 8), cidade faltando e telefone
+      incompleto. Olhe esses três com carinho.</div>` },
+
+  { id: "planejar", icone: "🧭", titulo: "Planejar a melhor rota",
+    html: `
+    <p>Com as entregas na lista, o app calcula a ordem que gasta
+      <strong>menos tempo e menos combustível</strong>. Assim você não
+      fica indo e voltando entre bairros.</p>
+    <ol>
+      <li>Na aba <strong>Rota</strong>, toque no botão grande
+        <strong>🧭 Planejar melhor rota</strong>.
+        (Ele só funciona com 2 ou mais entregas pendentes.)</li>
+      <li>Escolha de onde você está saindo:
+        <strong>📍 Minha localização atual</strong> (o mais usado),
+        sua base salva, ou a primeira parada da lista.</li>
+      <li>Espere alguns segundos. O app localiza os endereços e
+        calcula pelas ruas.</li>
+      <li>Veja o resultado: distância total, tempo estimado e a
+        <strong>economia</strong> em km, minutos e reais, comparando
+        com a ordem que estava.</li>
+      <li>Toque em <strong>Aplicar esta ordem</strong> para usar a
+        ordem nova, ou em <strong>Manter ordem atual</strong> se
+        preferir a antiga. Nada muda sem você confirmar.</li>
+    </ol>
+    <div class="exemplo">Exemplo: a ordem antiga dava 18 km. A ordem
+      planejada dá 12 km. Economia: 6 km, uns 15 minutos e alguns reais
+      de combustível — numa rota só.</div>
+    <div class="dica">💡 O cálculo usa as ruas, mas
+      <strong>não vê o trânsito ao vivo</strong>. Na hora de dirigir,
+      quem desvia do trânsito é o Google Maps ou o Waze.</div>` },
+  { id: "encaixar", icone: "📌", titulo: "Caiu uma entrega em outro bairro",
+    html: `
+    <p>Você já está na rua, no meio da rota, e mandam uma entrega nova
+      em outro bairro. Não precisa ir na hora nem deixar para o fim
+      sem pensar: o app calcula o melhor momento de fazer essa entrega.</p>
+    <ol>
+      <li>Na aba <strong>Rota</strong>, toque em
+        <strong>📌 Encaixar entrega nova</strong>.</li>
+      <li>Preencha os dados da entrega nova e salve.</li>
+      <li>O app considera <strong>onde você está agora</strong> e as
+        paradas que ainda faltam, e mostra as opções:
+        encaixar na melhor posição, ir agora ou deixar para o fim.</li>
+      <li>Cada opção mostra quanto ela adiciona em
+        <strong>km, minutos e reais</strong>. Toque na que fizer
+        mais sentido para você.</li>
+    </ol>
+    <div class="dica">⚠️ Se aparecer o aviso
+      <strong>“Fora do caminho”</strong>, aquela entrega está longe da
+      sua rota atual. Vale pensar: deixar para depois ou juntar com
+      outras entregas daquela região costuma sair mais barato do que
+      ir e voltar.</div>` },
+
+  { id: "durante", icone: "🚚", titulo: "Durante a entrega",
+    html: `
+    <p>Na aba <strong>Rota</strong>, a <strong>próxima parada</strong>
+      aparece destacada com borda verde. As entregas ficam na ordem
+      planejada, numeradas.</p>
+    <ol>
+      <li>Para ir até o cliente, toque em <strong>🗺️ Maps</strong> ou
+        <strong>🚗 Waze</strong> no cartão da parada. O endereço já
+        vai preenchido.</li>
+      <li>Precisou falar com o cliente? Toque em <strong>📞 Ligar</strong>
+        ou <strong>💬 Whats</strong>.</li>
+      <li>Entregou? Toque em <strong>✅ Entregue</strong>. A próxima
+        parada vira o destaque.</li>
+      <li>Deu problema (ninguém em casa, endereço errado)? Toque em
+        <strong>⚠️ Problema</strong>. Se precisar voltar atrás, toque em
+        <strong>↩️ Pendente</strong>.</li>
+    </ol>
+    <ul>
+      <li>Para mudar a ordem na mão, use as setinhas
+        <strong>⬆️ ⬇️</strong> no cartão da parada.</li>
+      <li>Para corrigir um endereço, toque no lápis <strong>✏️</strong>.</li>
+      <li>No topo da aba Rota você vê quantas paradas tem, quantas já
+        foram entregues e quantas faltam.</li>
+      <li>Para ver outro dia, use as setinhas <strong>‹ ›</strong> ou o
+        botão <strong>Hoje</strong> no topo.</li>
+    </ul>` },
+  { id: "clientes", icone: "👥", titulo: "Clientes assíduos",
+    html: `
+    <p>Cliente que pede sempre não precisa ser digitado de novo.
+      Salve uma vez e depois é um toque.</p>
+    <h3>Salvar um cliente</h3>
+    <ol>
+      <li>Na aba <strong>Clientes</strong>, toque em
+        <strong>➕ Novo cliente</strong>.</li>
+      <li>Preencha nome, telefone, endereço e observação
+        (ex.: “deixar na portaria”).</li>
+      <li>Toque em <strong>Salvar cliente</strong>.</li>
+    </ol>
+    <p>Também dá para salvar a partir de uma entrega que já está na rota:
+      toque no lápis <strong>✏️</strong> da parada e depois em
+      <strong>👥 Salvar cliente</strong>.</p>
+    <h3>Usar o cliente salvo</h3>
+    <ol>
+      <li>Na aba <strong>Clientes</strong>, busque pelo nome, bairro ou
+        cidade na caixinha de busca.</li>
+      <li>Toque em <strong>➕ Adicionar à rota</strong>. Pronto.</li>
+    </ol>
+    <div class="dica">💡 Quando você fotografar uma nota de um cliente
+      já salvo, o app reconhece e oferece usar os dados cadastrados.
+      E ele não deixa cadastrar o mesmo telefone duas vezes.</div>` },
+
+  { id: "consumo", icone: "⛽", titulo: "Consumo e custo",
+    html: `
+    <p>Na aba <strong>Consumo</strong>, o app mostra quanto a rota
+      gasta de combustível e quanto isso custa em reais.</p>
+    <h3>Configurar uma vez só</h3>
+    <ol>
+      <li>Em <strong>Consumo (km por litro)</strong>, informe quanto seu
+        veículo faz por litro. Ex.: 12,5.</li>
+      <li>Em <strong>Preço do litro (R$)</strong>, informe o preço do
+        combustível. Ex.: 5,89.</li>
+      <li>Toque em <strong>Salvar</strong>.</li>
+    </ol>
+    <p>Daí em diante, ao planejar a rota, o app mostra os
+      <strong>litros</strong>, o <strong>custo da rota</strong>, o
+      <strong>custo por entrega</strong> e a <strong>economia em
+      reais</strong> da ordem planejada.</p>
+    <h3>Registrar abastecimento</h3>
+    <ol>
+      <li>Toque em <strong>➕ Registrar abastecimento</strong>.</li>
+      <li>Informe a data, os <strong>litros</strong>, o
+        <strong>valor total</strong> e o <strong>hodômetro</strong>
+        (a quilometragem no painel do veículo).</li>
+      <li>Toque em <strong>Salvar abastecimento</strong>.</li>
+    </ol>
+    <p>Com dois ou mais abastecimentos registrados, o app calcula seu
+      <strong>consumo real</strong> e mostra o gasto dos últimos
+      30 dias. Toque em <strong>Usar este valor</strong> para o app
+      passar a usar o consumo real nas contas.</p>
+    <div class="dica">💡 <strong>Dica:</strong> anote o hodômetro toda
+      vez que abastecer. É ele que permite calcular o consumo de verdade,
+      sem chute.</div>` },
+  { id: "historico-backup", icone: "🗓️", titulo: "Histórico e backup",
+    html: `
+    <h3>Ver dias anteriores</h3>
+    <ol>
+      <li>Na aba <strong>Histórico</strong>, cada dia aparece com o total
+        de paradas, entregues e problemas.</li>
+      <li>Toque em <strong>Abrir este dia</strong> para ver a rota
+        daquele dia na aba Rota.</li>
+    </ol>
+    <h3>Backup: não perca seus dados</h3>
+    <p>Suas entregas, clientes e abastecimentos ficam salvos
+      <strong>no seu celular</strong>. Se trocar de aparelho ou apagar
+      o app, os dados vão junto — a não ser que você tenha o backup.</p>
+    <ol>
+      <li>Toque na engrenagem <strong>⚙️</strong> no topo da tela.</li>
+      <li>Toque em <strong>⬇️ Exportar backup</strong>. Um arquivo é
+        baixado no celular.</li>
+      <li>Guarde esse arquivo num lugar seguro (e-mail para você mesmo,
+        nuvem, computador).</li>
+      <li>No celular novo, instale o app, toque na engrenagem
+        <strong>⚙️</strong> e em <strong>⬆️ Importar backup</strong>,
+        escolhendo o arquivo guardado.</li>
+    </ol>
+    <div class="dica">⚠️ <strong>Importante:</strong> importar o backup
+      substitui os dados que estão no aparelho. E não suba o arquivo de
+      backup para o GitHub: ele tem os nomes e endereços dos seus
+      clientes.</div>` },
+
+  { id: "problemas", icone: "🛠️", titulo: "Problemas comuns",
+    html: `
+    <h3>“A foto não leu / leu tudo errado”</h3>
+    <ul>
+      <li>Tire outra foto: de frente, com boa luz, texto grande e nítido.</li>
+      <li>Na primeira leitura precisa de internet para baixar o leitor.
+        Sem internet nessa primeira vez, a leitura não funciona.</li>
+      <li>Letra de mão costuma errar. Nesse caso, digite ou cole os dados
+        na caixa que o app oferece quando a leitura falha.</li>
+    </ul>
+    <h3>“Apareceu endereço suspeito”</h3>
+    <p>Quer dizer que o endereço foi localizado a mais de 100 km de você —
+      quase sempre é <strong>cidade errada ou faltando</strong>, porque
+      rua com o mesmo nome existe em várias cidades.</p>
+    <ol>
+      <li>Toque no lápis <strong>✏️</strong> da parada.</li>
+      <li>Confira a <strong>cidade</strong> e o <strong>estado</strong>.</li>
+      <li>Salve e planeje a rota de novo.</li>
+    </ol>
+    <p>Se o endereço estiver certo mesmo longe, toque em
+      <strong>Está certo, usar mesmo assim</strong> no aviso.</p>
+    <h3>“O app não reconheceu onde estou”</h3>
+    <ul>
+      <li>Confira se a <strong>localização (GPS)</strong> do celular
+        está ligada.</li>
+      <li>Se você negou a permissão antes: abra as configurações do
+        celular, ache o app (ou o Chrome) e permita a localização.</li>
+      <li>Na aba Rota, toque em <strong>📍 Minha localização</strong>
+        para o app pegar sua posição de novo.</li>
+      <li>Em lugar fechado o GPS demora. Saia para a rua e tente de novo.</li>
+    </ul>
+    <h3>“O app não instala”</h3>
+    <ul>
+      <li>Use o <strong>Chrome</strong> no Android e abra o link do app
+        (o endereço do GitHub Pages), não o arquivo zip.</li>
+      <li>Toque nos <strong>três pontinhos ⋮</strong> e procure
+        <strong>Instalar aplicativo</strong> ou
+        <strong>Adicionar à tela inicial</strong>.</li>
+      <li>Se já estiver instalado, o botão de baixar some — abra pelo
+        ícone na tela inicial.</li>
+    </ul>
+    <h3>“Troquei de celular e os dados sumiram”</h3>
+    <p>Os dados ficam no aparelho, não na internet. No celular antigo,
+      exporte o backup (engrenagem <strong>⚙️</strong> →
+      <strong>⬇️ Exportar backup</strong>) e importe no novo
+      (<strong>⬆️ Importar backup</strong>). Sem o arquivo de backup,
+      infelizmente não há como recuperar.</p>
+    <h3>“Estou sem internet”</h3>
+    <ul>
+      <li>O app abre e suas entregas e clientes continuam lá.</li>
+      <li>Planejar a rota, encaixar entrega e a primeira leitura de foto
+        precisam de internet.</li>
+      <li>Maps e Waze também precisam de internet (ou mapa baixado).</li>
+    </ul>
+    <div class="dica">💡 <strong>Resumo para economizar:</strong>
+      coloque todas as entregas, toque em
+      <strong>🧭 Planejar melhor rota</strong>, confira a economia e
+      aplique. Entrega nova no meio do caminho? Use
+      <strong>📌 Encaixar entrega nova</strong> em vez de sair correndo
+      para o outro bairro.</div>` },
+];
+
+// ---------- Aba Ajuda (tutorial) ----------
+function semAcentos(texto) {
+  return texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function renderizarAjuda() {
+  document.getElementById("aba-ajuda").innerHTML = `
+    <div class="cartao ajuda-intro">
+      <h2>❓ Como usar o app</h2>
+      <p>Passo a passo simples, sem palavra difícil. Toque num assunto
+        abaixo para ir direto a ele, ou busque por uma palavra
+        (ex.: foto, backup, combustível).</p>
+      <input class="busca" id="busca-ajuda" type="search"
+        placeholder="🔎 Buscar na ajuda" aria-label="Buscar na ajuda" />
+      <div class="ajuda-indice">
+        ${SECOES_AJUDA.map((s) => `
+          <button class="btn" type="button" data-ajuda-ir="${s.id}">
+            ${s.icone} ${s.titulo}</button>`).join("")}
+      </div>
+      <p class="texto-cinza oculto" id="ajuda-sem-resultado">
+        Nada encontrado com essa palavra. Apague a busca para ver tudo de novo.</p>
+    </div>
+    ${SECOES_AJUDA.map((s) => `
+      <article class="cartao ajuda-secao" id="ajuda-${s.id}">
+        <h2>${s.icone} ${s.titulo}</h2>
+        ${s.html}
+        <button class="btn ajuda-voltar" type="button" data-ajuda-topo="1">
+          ⬆️ Voltar ao índice</button>
+      </article>`).join("")}`;
+
+  const busca = document.getElementById("busca-ajuda");
+  busca.addEventListener("input", () => {
+    const termo = semAcentos(busca.value.trim());
+    let visiveis = 0;
+    SECOES_AJUDA.forEach((s) => {
+      const el = document.getElementById("ajuda-" + s.id);
+      const achou = !termo || semAcentos(el.textContent).includes(termo);
+      el.classList.toggle("oculto", !achou);
+      if (achou) visiveis++;
+    });
+    document.getElementById("ajuda-sem-resultado")
+      .classList.toggle("oculto", visiveis > 0);
+  });
+
+  document.querySelectorAll("[data-ajuda-ir]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      busca.value = "";
+      busca.dispatchEvent(new Event("input"));
+      document.getElementById("ajuda-" + btn.dataset.ajudaIr)
+        .scrollIntoView({ behavior: "smooth", block: "start" });
+    }));
+  document.querySelectorAll("[data-ajuda-topo]").forEach((btn) =>
+    btn.addEventListener("click", () =>
+      window.scrollTo({ top: 0, behavior: "smooth" })));
+}
+
+// ============================================================
+// main.js — inicialização, cliques (delegação) e instalação
+// do app (PWA: "Baixar app" / adicionar à tela inicial).
+// ============================================================
+"use strict";
+
+function mudarDia(delta) {
+  const [a, m, d] = dataSelecionada.split("-").map(Number);
+  const data = new Date(a, m - 1, d + delta);
+  const p = (n) => String(n).padStart(2, "0");
+  dataSelecionada = `${data.getFullYear()}-${p(data.getMonth() + 1)}-${p(data.getDate())}`;
+  renderizar();
+}
+
+function moverParada(id, delta) {
+  const lista = entregasDoDia(dataSelecionada);
+  const i = lista.findIndex((e) => e.id === id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= lista.length) return;
+  [lista[i], lista[j]] = [lista[j], lista[i]];
+  lista.forEach((e, k) => { e.ordem = k + 1; });
+  salvarDados(); renderizar();
+}
+
+const acoes = {
+  "fechar-modal": () => fecharModal(),
+  "dia-anterior": () => mudarDia(-1),
+  "dia-seguinte": () => mudarDia(1),
+  "hoje": () => { dataSelecionada = hojeISO(); renderizar(); },
+  "abrir-dia": (el) => { dataSelecionada = el.dataset.data; mostrarAba("rota"); },
+  "abrir-ajuda": () => mostrarAba("ajuda"),
+
+  // Adicionar entregas
+  "nova-entrega": () => formularioEntrega(
+    novaEntrega({ cidade: dados.config.cidadePadrao || "" }),
+    "Nova entrega", (valores) => {
+      adicionarEntrega({ ...valores, data: dataSelecionada });
+      fecharModal(); renderizar();
+      mostrarAviso("Entrega adicionada à rota.");
+    }),
+  "foto": () => abrirFoto(),
+  "colar": () => abrirColarLista(),
+  "de-cliente": () => abrirEscolherCliente(),
+  "encaixar": () => abrirEncaixar(),
+  "salvar-revisao": () => salvarRevisao(),
+  "corrigir-revisao": (el) => {
+    const i = Number(el.dataset.indice);
+    formularioEntrega({ ...novaEntrega({}), ...revisao.itens[i] },
+      "Corrigir entrega", (valores) => {
+        revisao.itens[i] = { ...revisao.itens[i], ...valores };
+        desenharRevisao();
+      });
+  },
+  "usar-cliente-revisao": (el) => {
+    const i = Number(el.dataset.indice);
+    const cliente = dados.clientes.find((c) => c.id === el.dataset.id);
+    if (cliente) {
+      const { id, ...campos } = cliente;
+      revisao.itens[i] = { ...revisao.itens[i], ...campos };
+      desenharRevisao();
+      mostrarAviso("Dados do cliente aplicado. Confira e salve.");
+    }
+  },
+
+  // Paradas
+  "subir": (el) => moverParada(el.dataset.id, -1),
+  "descer": (el) => moverParada(el.dataset.id, 1),
+  "status": (el) => {
+    const e = dados.entregas.find((x) => x.id === el.dataset.id);
+    if (e) { e.status = el.dataset.status; salvarDados(); renderizar(); }
+  },
+  "editar-entrega": (el) => {
+    const e = dados.entregas.find((x) => x.id === el.dataset.id);
+    if (e) formularioEntrega(e, "Editar entrega",
+      (valores) => salvarEntregaExistente(e.id, valores));
+  },
+  "excluir-entrega": (el) => {
+    if (!confirm("Excluir esta entrega?")) return;
+    dados.entregas = dados.entregas.filter((x) => x.id !== el.dataset.id);
+    reordenarDia(dataSelecionada);
+    salvarDados(); fecharModal(); renderizar();
+    mostrarAviso("Entrega excluída.");
+  },
+  "salvar-como-cliente": (el) => {
+    const e = dados.entregas.find((x) => x.id === el.dataset.id);
+    if (e) salvarComoCliente(e);
+  },
+  "confirmar-longe": (el) => {
+    const e = dados.entregas.find((x) => x.id === el.dataset.id);
+    if (e) {
+      e.confirmadoLonge = true; e.suspeito = false;
+      salvarDados(); renderizar();
+      mostrarAviso("Endereço confirmado e incluído nos cálculos.");
+    }
+  },
+
+  // Planejamento e encaixe
+  "planejar": () => abrirPlanejar(),
+  "planejar-de": (el) => executarPlanejamento(el.dataset.de),
+  "aplicar-plano": () => aplicarPlano(),
+  "encaixe-melhor": () => concluirEncaixe(encaixePendente.analise.melhor.posicao),
+  "encaixe-agora": () => concluirEncaixe(0),
+  "encaixe-fim": () => concluirEncaixe(encaixePendente.atuais.length),
+  "encaixe-fim-sem-calculo": () => concluirEncaixe(null),
+  "localizacao": async () => {
+    try {
+      await obterLocalizacao();
+      renderizar();
+      mostrarAviso("Localização obtida. Ela será a partida do planejamento.");
+    } catch (erro) { mostrarAviso(erro.message); }
+  },
+
+  // Clientes
+  "novo-cliente": () => formularioCliente(
+    { cidade: dados.config.cidadePadrao || "",
+      estado: dados.config.estadoPadrao }, "Novo cliente"),
+  "editar-cliente": (el) => {
+    const c = dados.clientes.find((x) => x.id === el.dataset.id);
+    if (c) formularioCliente(c, "Editar cliente");
+  },
+  "excluir-cliente": (el) => {
+    if (!confirm("Excluir este cliente?")) return;
+    dados.clientes = dados.clientes.filter((x) => x.id !== el.dataset.id);
+    salvarDados(); fecharModal(); renderizar();
+    mostrarAviso("Cliente excluído.");
+  },
+  "cliente-para-rota": (el) => {
+    const c = dados.clientes.find((x) => x.id === el.dataset.id);
+    if (!c) return;
+    clienteParaEntrega(c);
+    fecharModal(); mostrarAba("rota");
+    mostrarAviso(`${c.nome} adicionado(a) à rota.`);
+  },
+
+  // Consumo
+  "novo-abastecimento": () => formularioAbastecimento(),
+  "excluir-abastecimento": (el) => {
+    if (!confirm("Excluir este abastecimento?")) return;
+    dados.abastecimentos = dados.abastecimentos
+      .filter((x) => x.id !== el.dataset.id);
+    salvarDados(); renderizar();
+  },
+  "usar-consumo-real": (el) => {
+    dados.config.consumoKmL = el.dataset.valor.replace(".", ",");
+    salvarDados(); renderizar();
+    mostrarAviso("Consumo real aplicado.");
+  },
+
+  // Configurações e backup
+  "salvar-base-localizacao": async () => {
+    try {
+      const loc = await obterLocalizacao();
+      dados.config.enderecoPartida = { rotulo: "Minha base (localização salva)", ...loc };
+      salvarDados(); abrirConfiguracoes();
+      mostrarAviso("Endereço de partida salvo.");
+    } catch (erro) { mostrarAviso(erro.message); }
+  },
+  "apagar-base": () => {
+    dados.config.enderecoPartida = null;
+    salvarDados(); abrirConfiguracoes();
+  },
+  "exportar-backup": () => exportarBackup(),
+  "importar-backup": () => importarBackup(),
+};
+
+document.addEventListener("click", (ev) => {
+  const abaBtn = ev.target.closest(".aba-btn");
+  if (abaBtn) { mostrarAba(abaBtn.dataset.aba); return; }
+  const el = ev.target.closest("[data-acao]");
+  if (el && acoes[el.dataset.acao]) acoes[el.dataset.acao](el, ev);
+});
+document.addEventListener("change", (ev) => {
+  if (ev.target.id === "campo-data" && ev.target.value) {
+    dataSelecionada = ev.target.value;
+    renderizar();
+  }
+});
+document.getElementById("btn-config")
+  .addEventListener("click", abrirConfiguracoes);
+document.getElementById("modal-fundo").addEventListener("click", (ev) => {
+  if (ev.target.id === "modal-fundo") fecharModal();
+});
+
+// ---------- Instalar / baixar o app (PWA) ----------
+let conviteInstalacao = null;
+window.addEventListener("beforeinstallprompt", (ev) => {
+  ev.preventDefault();
+  conviteInstalacao = ev;
+  document.getElementById("btn-instalar").classList.remove("oculto");
+});
+document.getElementById("btn-instalar").addEventListener("click", async () => {
+  if (!conviteInstalacao) return;
+  conviteInstalacao.prompt();
+  await conviteInstalacao.userChoice;
+  conviteInstalacao = null;
+  document.getElementById("btn-instalar").classList.add("oculto");
+});
+window.addEventListener("appinstalled", () =>
+  mostrarAviso("App instalado! Abra pelo ícone na tela inicial. 🎉"));
+
+// Service worker: interface disponível offline depois da 1ª visita.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () =>
+    navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+
+mostrarAba("rota");
+  </script>
+</body>
+</html>
