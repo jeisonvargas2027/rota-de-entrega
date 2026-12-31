@@ -506,6 +506,7 @@ function novaEntrega(campos) {
     data: dataSelecionada,
     ordem: doDia.length ? Math.max(...doDia.map((e) => e.ordem)) + 1 : 1,
     lat: null, lng: null, suspeito: false, confirmadoLonge: false,
+    precisao: "", cidadeDetectada: "",
     ...campos,
   };
 }
@@ -531,20 +532,43 @@ function mostrarAviso(mensagem) {
 }
 
 // ============================================================
-// geo.js — localização, geocodificação (OpenStreetMap/Nominatim),
-// matriz de tempos/distâncias (OSRM) e planejamento da rota.
+// geo.js — localização do aparelho, busca de endereços
+// (OpenStreetMap/Nominatim), matriz de tempos/distâncias
+// (OSRM) e planejamento da rota.
 //
-// Regra de segurança aprendida na prática: rua sem cidade NUNCA
-// é buscada no país inteiro (existe "Rua das Flores" em várias
-// cidades). A busca é ancorada na cidade informada ou perto da
-// localização atual; resultado a mais de 100 km da âncora é
-// marcado como "endereço suspeito" e fica fora do cálculo até
-// a pessoa confirmar.
+// Como a busca de endereço funciona (aprendido testando com
+// endereços reais): uma consulta única com tudo junto
+// (rua+número+bairro+cidade+CEP) falha inteira se um pedaço
+// não bater no mapa — bairro "Centro", por exemplo, derruba
+// a busca mesmo com o resto certo. Por isso a busca tenta
+// vários jeitos em cascata, do mais completo ao mais simples,
+// e escolhe o resultado mais coerente: mesma cidade, mesmo
+// CEP/número quando dá, e o mais perto da referência (onde a
+// pessoa está, a base ou as paradas já localizadas do dia).
+// Rua sem cidade nunca é buscada no país inteiro: a busca é
+// ancorada perto da referência, começando bem perto e só
+// abrindo o raio se não achar. Resultado a mais de 100 km da
+// referência é marcado como suspeito e fica fora do cálculo
+// até a pessoa confirmar — mas nunca some em silêncio: quem
+// chamou recebe a lista do que falhou e o motivo.
 // ============================================================
 "use strict";
 
 const LIMITE_SUSPEITO_KM = 100;
 let localizacaoAtual = null; // { lat, lng } quando obtida
+
+const NOMES_UF = {
+  AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas",
+  BA: "Bahia", CE: "Ceará", DF: "Distrito Federal",
+  ES: "Espírito Santo", GO: "Goiás", MA: "Maranhão",
+  MT: "Mato Grosso", MS: "Mato Grosso do Sul",
+  MG: "Minas Gerais", PA: "Pará", PB: "Paraíba",
+  PR: "Paraná", PE: "Pernambuco", PI: "Piauí",
+  RJ: "Rio de Janeiro", RN: "Rio Grande do Norte",
+  RS: "Rio Grande do Sul", RO: "Rondônia", RR: "Roraima",
+  SC: "Santa Catarina", SP: "São Paulo", SE: "Sergipe",
+  TO: "Tocantins",
+};
 
 function distanciaKm(a, b) {
   const R = 6371, rad = Math.PI / 180;
@@ -552,6 +576,15 @@ function distanciaKm(a, b) {
   const s = Math.sin(dLat / 2) ** 2 +
     Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+function normalizarTexto(texto) {
+  return String(texto || "").toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+}
+
+function pausa(ms) {
+  return new Promise((r) => setTimeout(r, ms));
 }
 
 // Pede a localização do aparelho (com permissão do usuário).
@@ -569,79 +602,312 @@ function obterLocalizacao() {
   });
 }
 
-// Monta a consulta de endereço a partir dos campos separados.
-function consultaEndereco(e) {
-  return [e.rua && e.numero ? `${e.rua}, ${e.numero}` : e.rua,
-          e.bairro, e.cidade, e.estado, e.cep, "Brasil"]
-    .filter(Boolean).join(", ");
-}
-
-// Geocodifica um endereço. `ancora` = {lat,lng} de referência
-// (localização atual, base ou primeira parada localizada).
-// Retorna { lat, lng, suspeito } ou null se não encontrar.
-async function geocodificar(endereco, ancora) {
-  const params = new URLSearchParams({
-    format: "jsonv2", limit: "1", countrycodes: "br",
-    q: consultaEndereco(endereco),
-  });
-  // Sem cidade informada, limita a busca a ~50 km ao redor da
-  // âncora em vez de procurar no Brasil inteiro.
-  if (!endereco.cidade && ancora) {
-    const d = 0.45; // ~50 km
-    params.set("viewbox",
-      `${ancora.lng - d},${ancora.lat + d},${ancora.lng + d},${ancora.lat - d}`);
-    params.set("bounded", "1");
-  } else if (ancora) {
-    const d = 0.6;
-    params.set("viewbox",
-      `${ancora.lng - d},${ancora.lat + d},${ancora.lng + d},${ancora.lat - d}`);
+// Uma busca de endereço por vez, com pausa entre elas (uso
+// razoável do serviço gratuito) e uma nova tentativa se a
+// rede falhar ou o serviço estiver ocupado.
+let ultimaBuscaEm = 0;
+async function buscarEndereco(params) {
+  const url = "https://nominatim.openstreetmap.org/search?" +
+    new URLSearchParams({
+      format: "jsonv2", limit: "5", countrycodes: "br",
+      addressdetails: "1", ...params,
+    }).toString();
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const espera = Math.max(0, 1100 - (Date.now() - ultimaBuscaEm));
+    if (espera) await pausa(espera);
+    try {
+      ultimaBuscaEm = Date.now();
+      const resposta = await fetch(url,
+        { headers: { "Accept": "application/json" } });
+      if (resposta.status === 429 || resposta.status >= 500) {
+        throw new Error("serviço ocupado");
+      }
+      if (!resposta.ok) throw new Error("resposta ruim");
+      return await resposta.json();
+    } catch (e) {
+      if (tentativa === 0) await pausa(2000);
+    }
   }
-  const resposta = await fetch(
-    "https://nominatim.openstreetmap.org/search?" + params.toString(),
-    { headers: { "Accept": "application/json" } }
-  );
-  if (!resposta.ok) throw new Error("Não consegui localizar os endereços agora. Confira a internet e tente de novo.");
-  const lista = await resposta.json();
-  if (!lista.length) return null;
-  const ponto = { lat: parseFloat(lista[0].lat), lng: parseFloat(lista[0].lon) };
-  const suspeito = Boolean(ancora) &&
-    distanciaKm(ancora, ponto) > LIMITE_SUSPEITO_KM;
-  return { ...ponto, suspeito };
+  const erro = new Error("A internet falhou ao localizar os " +
+    "endereços. Confira a conexão e tente de novo.");
+  erro.semInternet = true;
+  throw erro;
 }
 
-// Localiza as entregas que ainda não têm coordenadas.
-// Retorna { localizadas, naoEncontradas, suspeitas }.
-async function localizarEntregas(entregas, ancoraInicial) {
+// ---------- Escolha do resultado mais coerente ----------
+function cidadeDoResultado(r) {
+  const a = r.address || {};
+  return a.city || a.town || a.village || a.municipality ||
+    a.city_district || "";
+}
+
+// "numero" = achou o número; "rua" = achou a rua (posição
+// aproximada nela); "cep" = centro da área do CEP;
+// "bairro"/"cidade" = só a região.
+function precisaoDoResultado(r) {
+  const a = r.address || {};
+  if (a.house_number) return "numero";
+  if (r.category === "highway") return "rua";
+  if (r.type === "postcode" || r.addresstype === "postcode") return "cep";
+  if (["suburb", "neighbourhood", "quarter"].includes(r.type) ||
+      r.addresstype === "suburb") return "bairro";
+  return "cidade";
+}
+
+// Escolhe, entre os resultados de uma busca, o que combina
+// com o endereço: mesma cidade (quando informada), mesmo
+// CEP e número quando dá, e o mais perto da referência.
+// Homônimo em cidade diferente e longe é recusado para a
+// cascata tentar o próximo jeito, em vez de aceitar errado.
+function escolherResultado(lista, e, ancora, cidadeEsperada, aceitarRegiao) {
+  let pool = (lista || []).map((r) => ({
+    lat: parseFloat(r.lat), lng: parseFloat(r.lon), r,
+    cidade: cidadeDoResultado(r),
+    precisao: precisaoDoResultado(r),
+    cepResultado: (r.address || {}).postcode || "",
+    numeroResultado: (r.address || {}).house_number || "",
+  })).filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lng));
+  if (!pool.length) return null;
+  if (!aceitarRegiao) {
+    // Centro da cidade não serve como parada: continua tentando.
+    const precisos = pool.filter((c) => c.precisao !== "cidade");
+    if (!precisos.length) return null;
+    pool = precisos;
+  }
+  if (cidadeEsperada) {
+    const mesmaCidade = pool.filter((c) =>
+      normalizarTexto(c.cidade) === normalizarTexto(cidadeEsperada));
+    if (mesmaCidade.length) {
+      pool = mesmaCidade;
+    } else if (ancora) {
+      // Cidade digitada pode estar errada: aceita o que caiu
+      // perto da referência, recusa homônimo longe.
+      const perto = pool.filter((c) =>
+        distanciaKm(ancora, c) <= LIMITE_SUSPEITO_KM);
+      if (!perto.length) return null;
+      pool = perto;
+    } else {
+      return null;
+    }
+  }
+  const cepLimpo = String(e.cep || "").replace(/\D/g, "");
+  const pontos = (c) => {
+    let p = 0;
+    if (cepLimpo && c.cepResultado.replace(/\D/g, "") === cepLimpo) p += 100;
+    if (e.numero && c.numeroResultado &&
+        normalizarTexto(c.numeroResultado) === normalizarTexto(e.numero)) p += 50;
+    if (c.precisao === "numero") p += 10;
+    else if (c.precisao === "rua") p += 5;
+    return p;
+  };
+  pool.sort((a, b) => {
+    const dif = pontos(b) - pontos(a);
+    if (dif) return dif;
+    if (ancora) return distanciaKm(ancora, a) - distanciaKm(ancora, b);
+    return (parseFloat(b.r.importance) || 0) -
+      (parseFloat(a.r.importance) || 0);
+  });
+  return pool[0];
+}
+
+function montarPonto(escolhido, e, ancora) {
+  return {
+    lat: escolhido.lat, lng: escolhido.lng,
+    precisao: escolhido.precisao,
+    cidadeDetectada: escolhido.cidade || "",
+    suspeito: Boolean(ancora) &&
+      distanciaKm(ancora, escolhido) > LIMITE_SUSPEITO_KM &&
+      !e.confirmadoLonge,
+  };
+}
+
+// Localiza um endereço tentando vários jeitos, nesta ordem:
+// endereço completo; rua+número+cidade+UF; rua+cidade+UF
+// (sem número); rua+bairro+cidade+UF; CEP; e, sem cidade,
+// rua+número+UF ancorado perto da referência (raio abrindo
+// aos poucos) ou, sem referência, dentro do estado — só
+// aceitando se não houver rua homônima longe confundindo.
+// Retorna { lat, lng, precisao, cidadeDetectada, suspeito }
+// ou null se não encontrar de nenhum jeito.
+async function geocodificar(e, ancora) {
+  const rua = (e.rua || "").trim();
+  const numero = String(e.numero || "").trim();
+  const bairro = (e.bairro || "").trim();
+  const cep = String(e.cep || "").trim();
+  const uf = (e.estado || dados.config.estadoPadrao || "RS").toUpperCase();
+  const nomeUf = NOMES_UF[uf] || uf;
+  const cidade = (e.cidade || "").trim();
+  // Cidade padrão das Configurações entra como dica quando a
+  // entrega não tem cidade própria.
+  const cidadeBusca = cidade || (dados.config.cidadePadrao || "").trim();
+
+  const tentativas = [];
+  const vistas = new Set();
+  const tentar = (params, opcoes = {}) => {
+    const chave = JSON.stringify(params);
+    if (!vistas.has(chave)) {
+      vistas.add(chave);
+      tentativas.push({ params, ...opcoes });
+    }
+  };
+
+  if (rua && cidadeBusca) {
+    tentar({
+      street: [numero, rua].filter(Boolean).join(" "),
+      city: cidadeBusca, state: nomeUf, country: "Brasil",
+      ...(cep ? { postalcode: cep } : {}),
+    }, { cidadeEsperada: cidadeBusca });
+    tentar({ q: [rua, numero, cidadeBusca, uf, "Brasil"]
+      .filter(Boolean).join(", ") }, { cidadeEsperada: cidadeBusca });
+    if (numero) {
+      tentar({ q: [rua, cidadeBusca, uf, "Brasil"].join(", ") },
+        { cidadeEsperada: cidadeBusca });
+    }
+    if (bairro) {
+      tentar({ q: [rua, bairro, cidadeBusca, uf, "Brasil"].join(", ") },
+        { cidadeEsperada: cidadeBusca });
+    }
+  }
+  if (cep) {
+    tentar({ postalcode: cep, country: "Brasil" },
+      { aceitarRegiao: true });
+  }
+  if (rua && ancora) {
+    const caixa = (d) =>
+      `${ancora.lng - d},${ancora.lat + d},${ancora.lng + d},${ancora.lat - d}`;
+    for (const d of [0.08, 0.25]) {
+      tentar({ q: [rua, numero, uf, "Brasil"].filter(Boolean).join(", "),
+        viewbox: caixa(d), bounded: "1" });
+    }
+    if (numero) {
+      tentar({ q: [rua, uf, "Brasil"].join(", "),
+        viewbox: caixa(0.25), bounded: "1" });
+    }
+    tentar({ q: [rua, numero, uf, "Brasil"].filter(Boolean).join(", "),
+      viewbox: caixa(0.6) });
+    if (bairro) {
+      tentar({ q: [rua, bairro, uf, "Brasil"].join(", "),
+        viewbox: caixa(0.25), bounded: "1" });
+    }
+  }
+  if (rua && !cidadeBusca && !ancora) {
+    tentar({ q: [rua, numero, nomeUf, "Brasil"].filter(Boolean).join(", ") },
+      { semReferencia: true });
+  }
+
+  for (const t of tentativas) {
+    const lista = await buscarEndereco(t.params);
+    const escolhido = escolherResultado(
+      lista, e, ancora, t.cidadeEsperada || "", Boolean(t.aceitarRegiao));
+    if (!escolhido) continue;
+    if (t.semReferencia) {
+      // Sem cidade e sem referência: se existe rua com o
+      // mesmo nome longe daqui, não dá para saber qual é.
+      const homonimaLonge = (lista || []).some((r) =>
+        distanciaKm(escolhido,
+          { lat: parseFloat(r.lat), lng: parseFloat(r.lon) }) > 30);
+      if (homonimaLonge) return null;
+    }
+    return montarPonto(escolhido, e, ancora);
+  }
+  return null;
+}
+
+// Referência a partir da cidade padrão das Configurações,
+// para ancorar buscas sem cidade quando não há localização
+// atual nem base salva. Busca uma vez e guarda na memória.
+let ancoraCidadePadrao = null;
+async function obterAncoraCidadePadrao() {
+  if (ancoraCidadePadrao) return ancoraCidadePadrao;
+  const cidade = (dados.config.cidadePadrao || "").trim();
+  if (!cidade) return null;
+  try {
+    const lista = await buscarEndereco({
+      q: `${cidade}, ${dados.config.estadoPadrao || "RS"}, Brasil`,
+      limit: "1",
+    });
+    if (lista.length) {
+      ancoraCidadePadrao = {
+        lat: parseFloat(lista[0].lat), lng: parseFloat(lista[0].lon),
+      };
+    }
+  } catch (e) { /* sem internet: segue sem essa referência */ }
+  return ancoraCidadePadrao;
+}
+
+// Localiza as entregas que ainda não têm coordenadas (as que
+// já têm são reaproveitadas, sem buscar de novo). Quem tem
+// cidade/CEP é localizado primeiro e vira referência para
+// quem está sem cidade. Retorna, na ordem original da lista:
+// { localizadas, suspeitas, naoEncontradas, falhas }, onde
+// falhas traz { entrega, tipo, motivo } de tudo que ficou
+// fora — para a tela mostrar quais foram e por quê.
+async function localizarEntregas(entregas, ancoraInicial, aoProgredir) {
   let ancora = ancoraInicial || localizacaoAtual ||
-    (dados.config.enderecoPartida || null);
-  const resultado = { localizadas: [], naoEncontradas: [], suspeitas: [] };
-  for (const entrega of entregas) {
-    if (entrega.lat != null && entrega.lng != null && !entrega.suspeito) {
-      if (!ancora) ancora = { lat: entrega.lat, lng: entrega.lng };
-      resultado.localizadas.push(entrega);
+    dados.config.enderecoPartida || null;
+  const porId = new Map();
+  const pendentes = [];
+  for (const e of entregas) {
+    if (e.lat != null && e.lng != null && !e.suspeito) {
+      porId.set(e.id, { tipo: "ok", entrega: e });
+      if (!ancora) ancora = { lat: e.lat, lng: e.lng };
+    } else {
+      pendentes.push(e);
+    }
+  }
+  const temCidadeOuCep = (e) =>
+    Boolean((e.cidade || "").trim() || (e.cep || "").trim());
+  const ordem = [...pendentes.filter(temCidadeOuCep),
+                 ...pendentes.filter((e) => !temCidadeOuCep(e))];
+  let feitas = 0;
+  for (const e of ordem) {
+    feitas++;
+    if (aoProgredir) aoProgredir(feitas, ordem.length, e);
+    if (!(e.rua || "").trim() && !(e.cep || "").trim()) {
+      porId.set(e.id, { tipo: "falha", entrega: e, motivo: "sem-rua" });
       continue;
     }
-    // Sem cidade e sem âncora, não dá para buscar com segurança.
-    if (!entrega.cidade && !ancora) {
-      resultado.naoEncontradas.push(entrega);
-      continue;
+    let ancoraUso = ancora;
+    if (!ancoraUso && !(e.cidade || "").trim()) {
+      ancoraUso = await obterAncoraCidadePadrao();
     }
     try {
-      const ponto = await geocodificar(entrega, ancora);
-      // Respeita o uso razoável do Nominatim (1 consulta/segundo).
-      await new Promise((r) => setTimeout(r, 1100));
-      if (!ponto) { resultado.naoEncontradas.push(entrega); continue; }
-      entrega.lat = ponto.lat; entrega.lng = ponto.lng;
-      entrega.suspeito = ponto.suspeito && !entrega.confirmadoLonge;
-      if (!ancora && !entrega.suspeito) ancora = ponto;
-      (entrega.suspeito ? resultado.suspeitas : resultado.localizadas)
-        .push(entrega);
-    } catch (e) {
-      resultado.naoEncontradas.push(entrega);
+      const ponto = await geocodificar(e, ancoraUso);
+      if (!ponto) {
+        if (e.suspeito && e.lat != null && e.lng != null) {
+          porId.set(e.id, { tipo: "suspeita", entrega: e });
+        } else {
+          porId.set(e.id, { tipo: "falha", entrega: e,
+            motivo: temCidadeOuCep(e) ? "nao-encontrado" : "sem-cidade" });
+        }
+        continue;
+      }
+      e.lat = ponto.lat; e.lng = ponto.lng;
+      e.precisao = ponto.precisao;
+      e.cidadeDetectada = ponto.cidadeDetectada;
+      e.suspeito = ponto.suspeito;
+      if (ponto.suspeito) {
+        porId.set(e.id, { tipo: "suspeita", entrega: e });
+      } else {
+        porId.set(e.id, { tipo: "ok", entrega: e });
+        if (!ancora) ancora = { lat: e.lat, lng: e.lng };
+      }
+    } catch (erro) {
+      porId.set(e.id, { tipo: "falha", entrega: e,
+        motivo: erro.semInternet ? "rede" : "nao-encontrado" });
     }
   }
   salvarDados();
-  return resultado;
+  const emOrdem = entregas.map((e) => porId.get(e.id)).filter(Boolean);
+  return {
+    localizadas: emOrdem.filter((x) => x.tipo === "ok")
+      .map((x) => x.entrega),
+    suspeitas: emOrdem.filter((x) => x.tipo === "suspeita")
+      .map((x) => x.entrega),
+    naoEncontradas: emOrdem.filter((x) => x.tipo === "falha")
+      .map((x) => x.entrega),
+    falhas: emOrdem.filter((x) => x.tipo !== "ok"),
+  };
 }
 
 // Matriz de tempos (min) e distâncias (km) pelas ruas, via OSRM.
@@ -1068,10 +1334,13 @@ function cartaoParada(e, posicao, ehProxima) {
         <div class="bairro-cidade">📍 ${escapar(bairroCidade(e) || "Bairro/cidade não informados")}</div>
         ${e.telefone ? `<div class="bairro-cidade">📞 ${escapar(e.telefone)}</div>` : ""}
         ${e.observacao ? `<div class="bairro-cidade">📝 ${escapar(e.observacao)}</div>` : ""}
-        ${e.suspeito ? `<div class="alerta vermelho">⚠️ <strong>Endereço suspeito:</strong>
-          localizado a mais de ${LIMITE_SUSPEITO_KM} km da sua região. Confira a cidade;
+        ${e.suspeito ? `<div class="alerta vermelho">⚠️ <strong>Endereço muito longe:</strong>
+          localizado a mais de ${LIMITE_SUSPEITO_KM} km da sua região${e.cidadeDetectada ? ` (em ${escapar(e.cidadeDetectada)})` : ""}. Confira a cidade;
           ele fica fora do cálculo da rota até você confirmar.
-          <div class="linha-acoes"><button class="btn" data-acao="confirmar-longe" data-id="${e.id}">Está certo, usar mesmo assim</button></div></div>` : ""}
+          <div class="linha-acoes"><button class="btn" data-acao="editar-entrega" data-id="${e.id}">✏️ Editar endereço</button>
+          <button class="btn" data-acao="confirmar-longe" data-id="${e.id}">Está certo, usar mesmo assim</button></div></div>`
+        : e.lat != null && e.lng != null ? `<div class="bairro-cidade">📍 Localizado${e.cidadeDetectada && normalizarTexto(e.cidadeDetectada) !== normalizarTexto(e.cidade) ? ` em ${escapar(e.cidadeDetectada)} — confira a cidade` : ""}${e.precisao === "rua" ? " (posição aproximada na rua)" : e.precisao === "cep" ? " (posição aproximada pelo CEP)" : e.precisao === "bairro" ? " (posição aproximada no bairro)" : ""}</div>`
+        : `<div class="bairro-cidade">⚠️ Ainda não localizado — fica fora do cálculo da rota. Toque no lápis ✏️ e confira a cidade e o número.</div>`}
       </div>
       <div class="mini-acoes" style="flex-direction:column">
         <button data-acao="subir" data-id="${e.id}" aria-label="Subir na ordem">⬆️</button>
@@ -1342,6 +1611,7 @@ function limparCoordenadasSeMudou(entrega, novos) {
   if (mudou) {
     entrega.lat = null; entrega.lng = null;
     entrega.suspeito = false; entrega.confirmadoLonge = false;
+    entrega.precisao = ""; entrega.cidadeDetectada = "";
   }
 }
 
@@ -1381,13 +1651,13 @@ function formularioEntrega(entrega, titulo, aoSalvar) {
   });
 }
 
-function salvarEntregaExistente(id, valores) {
+function salvarEntregaExistente(id, valores, aoTerminar) {
   const entrega = dados.entregas.find((e) => e.id === id);
   if (!entrega) return;
   limparCoordenadasSeMudou(entrega, valores);
   Object.assign(entrega, valores);
-  salvarDados(); fecharModal(); renderizar();
-  mostrarAviso("Entrega salva.");
+  salvarDados(); renderizar();
+  localizarAoSalvar([entrega], { aoTerminar });
 }
 
 function adicionarEntrega(valores, posicao) {
@@ -1406,6 +1676,208 @@ function adicionarEntrega(valores, posicao) {
   }
   salvarDados();
   return entrega;
+}
+
+
+// ---------- Localizar já ao salvar ----------
+// Assim que uma entrega ou cliente é salvo, o app tenta
+// localizar o endereço na hora. Se não encontrar, avisa ali
+// mesmo, mostrando qual parada falhou e deixando corrigir a
+// cidade sem sair da tela — em vez de o problema só aparecer
+// na hora de planejar a rota. O cadastro já fica salvo de
+// qualquer jeito; localizar é só para o cálculo da rota.
+let localizacaoAoSalvarPendente = null; // { itens, opcoes }
+
+function motivoFalhaTexto(falha) {
+  const e = falha.entrega;
+  if (falha.tipo === "suspeita") {
+    return `Esse endereço caiu muito longe da sua região` +
+      `${e.cidadeDetectada ? ` (em ${e.cidadeDetectada})` : ""}. ` +
+      `Quase sempre é cidade errada ou faltando, porque rua com ` +
+      `o mesmo nome existe em várias cidades.`;
+  }
+  switch (falha.motivo) {
+    case "rede":
+      return "A internet falhou nessa busca. Confira a conexão e tente de novo.";
+    case "sem-cidade":
+      return "Faltou a cidade. Rua com o mesmo nome existe em várias " +
+        "cidades, então informe a cidade aqui embaixo e tente de novo.";
+    case "sem-rua":
+      return "Faltou a rua (ou o CEP). Toque em Editar endereço para completar.";
+    default:
+      return "Não encontrei esse endereço no mapa. Confira a cidade " +
+        "e o número — são os dois que mais causam esse problema.";
+  }
+}
+
+// Lista das paradas que não localizaram, com campo rápido de
+// cidade e botão de editar para cada uma. Usada ao salvar e
+// ao planejar: nunca desistir sem dizer quais falharam.
+function htmlFalhasLocalizacao(falhas) {
+  return falhas.map((falha) => {
+    const e = falha.entrega;
+    return `<div class="cartao">
+      <strong>${escapar(e.nome || "Sem nome")}</strong>
+      <div style="color:var(--cinza)">📍 ${escapar(enderecoTexto(e) || "Endereço não informado")}</div>
+      <div class="alerta vermelho" style="margin-top:8px">⚠️ ${escapar(motivoFalhaTexto(falha))}</div>
+      <label class="campo">Cidade dessa parada
+        <input data-cidade-rapida="${e.id}" value="${escapar(e.cidade || "")}"
+          placeholder="Ex.: Sapiranga" autocomplete="address-level2" /></label>
+      <div class="linha-acoes">
+        <button class="btn" type="button" data-acao="editar-item-localizar" data-id="${e.id}">✏️ Editar endereço</button>
+        ${falha.tipo === "suspeita"
+          ? `<button class="btn" type="button" data-acao="confirmar-longe-item" data-id="${e.id}">Está certo, usar mesmo assim</button>`
+          : ""}
+      </div>
+    </div>`;
+  }).join("");
+}
+
+// Lê os campos rápidos de cidade da tela e aplica nas
+// paradas. Retorna quantas cidades mudaram.
+function aplicarCidadesRapidas(itens) {
+  let mudaram = 0;
+  document.querySelectorAll("[data-cidade-rapida]").forEach((input) => {
+    const item = itens.find((x) => x.id === input.dataset.cidadeRapida);
+    const cidade = input.value.trim();
+    if (item && cidade && cidade !== (item.cidade || "")) {
+      item.cidade = cidade;
+      item.lat = null; item.lng = null;
+      item.suspeito = false; item.confirmadoLonge = false;
+      item.precisao = ""; item.cidadeDetectada = "";
+      mudaram++;
+    }
+  });
+  if (mudaram) salvarDados();
+  return mudaram;
+}
+
+function confirmarLongeItem(id) {
+  if (typeof encaixePendente !== "undefined" && encaixePendente &&
+      encaixePendente.nova && encaixePendente.nova.id === id) {
+    executarEncaixe({ ...encaixePendente.valores, confirmadoLonge: true });
+    return;
+  }
+  const item = dados.entregas.find((x) => x.id === id) ||
+    dados.clientes.find((x) => x.id === id) ||
+    (localizacaoAoSalvarPendente &&
+      localizacaoAoSalvarPendente.itens.find((x) => x.id === id)) ||
+    pendentesDoDia(dataSelecionada).find((x) => x.id === id);
+  if (!item) return;
+  item.confirmadoLonge = true;
+  item.suspeito = false;
+  salvarDados(); renderizar();
+  mostrarAviso("Endereço confirmado e incluído nos cálculos.");
+  if (localizacaoAoSalvarPendente) {
+    tentarLocalizarAoSalvar();
+  } else if (ultimoPlanejamento.deOnde) {
+    executarPlanejamento(ultimoPlanejamento.deOnde);
+  }
+}
+
+// opcoes: { aoTerminar, editar(item, voltar), rotuloContinuar }
+async function localizarAoSalvar(itens, opcoes = {}) {
+  const precisam = itens.filter((e) =>
+    (e.lat == null || e.lng == null || e.suspeito) &&
+    ((e.rua || "").trim() || (e.cep || "").trim()));
+  if (!precisam.length) {
+    fecharModal(); renderizar();
+    if (opcoes.aoTerminar) opcoes.aoTerminar();
+    else mostrarAviso("Salvo. 📍 Endereço já localizado.");
+    return;
+  }
+  localizacaoAoSalvarPendente = { itens, opcoes };
+  await tentarLocalizarAoSalvar();
+}
+
+async function tentarLocalizarAoSalvar() {
+  const pendente = localizacaoAoSalvarPendente;
+  if (!pendente) return;
+  const { itens, opcoes } = pendente;
+  abrirModal(`${topoModal("📍 Localizando endereço...")}
+    <p id="progresso-localizar">Procurando o endereço no mapa. Pode levar alguns segundos...</p>
+    <progress max="1"></progress>`);
+  const ancora = localizacaoAtual || dados.config.enderecoPartida ||
+    (pendentesDoDia(dataSelecionada)
+      .find((e) => e.lat != null && e.lng != null && !e.suspeito) || null);
+  const { localizadas, falhas } = await localizarEntregas(
+    itens, ancora && ancora.lat != null
+      ? { lat: ancora.lat, lng: ancora.lng } : null,
+    (feitas, total, e) => {
+      const el = document.getElementById("progresso-localizar");
+      if (el) el.textContent =
+        `Localizando ${feitas} de ${total}: ${e.nome || e.rua || "parada"}...`;
+    });
+  renderizar();
+  if (!falhas.length) {
+    localizacaoAoSalvarPendente = null;
+    fecharModal();
+    if (opcoes.aoTerminar) { opcoes.aoTerminar(); return; }
+    const cidadeDiferente = localizadas.find((e) =>
+      e.cidadeDetectada &&
+      normalizarTexto(e.cidadeDetectada) !== normalizarTexto(e.cidade));
+    mostrarAviso(cidadeDiferente
+      ? `Salvo e localizado em ${cidadeDiferente.cidadeDetectada}. Confira se a cidade está certa. 📍`
+      : "Salvo e endereço localizado. 📍");
+    return;
+  }
+  abrirModal(`${topoModal(falhas.every((f) => f.tipo === "suspeita")
+      ? "⚠️ Endereço muito longe" : "⚠️ Não encontrei esse endereço")}
+    <p>${itens.length > 1
+      ? `Localizei ${localizadas.length} de ${itens.length}. ` +
+        `As paradas abaixo ficaram sem localização e, sem isso, ` +
+        `ficam fora do cálculo da melhor rota.`
+      : `O cadastro já está salvo, mas sem localização essa parada ` +
+        `fica fora do cálculo da melhor rota.`}
+      Confira a cidade e o número e tente de novo.</p>
+    ${htmlFalhasLocalizacao(falhas)}
+    <div class="linha-acoes" style="flex-direction:column;align-items:stretch">
+      <button class="btn btn-principal btn-bloco btn-grande" type="button" data-acao="tentar-localizar-de-novo">🔎 Tentar localizar de novo</button>
+      <button class="btn btn-bloco" type="button" data-acao="continuar-sem-localizar">${escapar(opcoes.rotuloContinuar || "Continuar assim mesmo")}</button>
+    </div>`);
+}
+
+function continuarSemLocalizar() {
+  const pendente = localizacaoAoSalvarPendente;
+  localizacaoAoSalvarPendente = null;
+  fecharModal(); renderizar();
+  if (pendente && pendente.opcoes.aoTerminar) {
+    pendente.opcoes.aoTerminar();
+  } else {
+    mostrarAviso("Salvo. Você pode corrigir o endereço depois, no lápis ✏️ da parada.");
+  }
+}
+
+function editarItemLocalizar(id) {
+  if (typeof encaixePendente !== "undefined" && encaixePendente &&
+      encaixePendente.nova && encaixePendente.nova.id === id) {
+    formularioEntrega(encaixePendente.nova, "Editar endereço",
+      (valores) => executarEncaixe(valores));
+    return;
+  }
+  const pendente = localizacaoAoSalvarPendente;
+  const itens = pendente ? pendente.itens : pendentesDoDia(dataSelecionada);
+  const item = itens.find((x) => x.id === id) ||
+    dados.entregas.find((x) => x.id === id) ||
+    dados.clientes.find((x) => x.id === id);
+  if (!item) return;
+  if (pendente && pendente.opcoes.editar) {
+    pendente.opcoes.editar(item, () => tentarLocalizarAoSalvar());
+    return;
+  }
+  // Parada da rota: edita e, ao salvar, volta para a tela de
+  // localização (ou para o planejamento, se veio de lá).
+  formularioEntrega(item, "Editar endereço", (valores) => {
+    limparCoordenadasSeMudou(item, valores);
+    Object.assign(item, valores);
+    salvarDados(); renderizar();
+    if (pendente) tentarLocalizarAoSalvar();
+    else if (ultimoPlanejamento.deOnde) {
+      executarPlanejamento(ultimoPlanejamento.deOnde);
+    } else {
+      localizarAoSalvar([item], {});
+    }
+  });
 }
 
 // ---------- Cliente assíduo ----------
@@ -1434,10 +1906,21 @@ function formularioCliente(cliente, titulo) {
       mostrarAviso(`Já existe cliente com esse telefone: ${duplicado.nome}.`);
       return;
     }
-    if (cliente.id) Object.assign(cliente, valores);
-    else dados.clientes.push({ id: novoId(), ...valores });
-    salvarDados(); fecharModal(); renderizar();
-    mostrarAviso("Cliente salvo.");
+    let salvo;
+    if (cliente.id) {
+      limparCoordenadasSeMudou(cliente, valores);
+      Object.assign(cliente, valores);
+      salvo = cliente;
+    } else {
+      salvo = { id: novoId(), lat: null, lng: null, suspeito: false,
+        confirmadoLonge: false, precisao: "", cidadeDetectada: "",
+        ...valores };
+      dados.clientes.push(salvo);
+    }
+    salvarDados(); renderizar();
+    localizarAoSalvar([salvo], {
+      editar: (item, voltar) => formularioCliente(item, "Editar cliente"),
+    });
   });
 }
 
@@ -1453,8 +1936,7 @@ function salvarComoCliente(entrega) {
     mostrarAviso(`Esse cliente já está salvo: ${existente.nome}.`);
     return;
   }
-  const { id, status, data, ordem, lat, lng, suspeito,
-          confirmadoLonge, urgente, horario, ...campos } = entrega;
+  const { id, status, data, ordem, urgente, horario, ...campos } = entrega;
   dados.clientes.push({ id: novoId(), ...campos });
   salvarDados();
   mostrarAviso("Cliente salvo para as próximas entregas.");
@@ -1528,13 +2010,11 @@ function salvarRevisao() {
   const marcados = [...document.querySelectorAll("[data-revisao-incluir]")]
     .filter((c) => c.checked).map((c) => Number(c.dataset.revisaoIncluir));
   if (!marcados.length) { mostrarAviso("Marque pelo menos uma entrega."); return; }
-  marcados.forEach((i) => adicionarEntrega(
+  const adicionadas = marcados.map((i) => adicionarEntrega(
     { ...revisao.itens[i], data: dataSelecionada }));
-  const total = marcados.length;
   revisao = null;
-  fecharModal(); mostrarAba("rota");
-  mostrarAviso(total === 1 ? "Entrega adicionada à rota."
-                           : `${total} entregas adicionadas à rota.`);
+  mostrarAba("rota");
+  localizarAoSalvar(adicionadas, {});
 }
 
 // ---------- Colar lista (WhatsApp etc.) ----------
@@ -1620,6 +2100,7 @@ async function processarFoto(arquivo) {
 
 // ---------- Planejar melhor rota ----------
 let planoPendente = null;
+let ultimoPlanejamento = { deOnde: null, falhas: [] };
 
 function abrirPlanejar() {
   const base = dados.config.enderecoPartida;
@@ -1635,13 +2116,15 @@ function abrirPlanejar() {
       <button class="btn ${dados.config.partidaPadrao === "primeira" ? "btn-principal" : ""} btn-bloco" data-acao="planejar-de" data-de="primeira">1️⃣ Da primeira parada da lista</button>
     </div>
     <p class="texto-cinza">Endereço sem cidade é buscado perto de você, nunca
-      no país inteiro. Resultado a mais de ${LIMITE_SUSPEITO_KM} km é marcado
-      como suspeito e fica fora do cálculo.</p>`);
+      no país inteiro. Se alguma parada não for encontrada, o app avisa
+      qual foi, deixa você corrigir a cidade ali mesmo e planeja com as
+      paradas encontradas.</p>`);
 }
 
 async function executarPlanejamento(deOnde) {
+  ultimoPlanejamento.deOnde = deOnde;
   abrirModal(`${topoModal("Planejando...")}
-    <p>📍 Localizando endereços e calculando as rotas pelas ruas.
+    <p id="progresso-planejar">📍 Localizando endereços e calculando as rotas pelas ruas.
        Pode levar alguns segundos...</p>
     <progress max="1"></progress>`);
   try {
@@ -1650,12 +2133,35 @@ async function executarPlanejamento(deOnde) {
     else if (deOnde === "base") partida = dados.config.enderecoPartida;
 
     const pendentes = pendentesDoDia(dataSelecionada);
-    const { localizadas, naoEncontradas, suspeitas } =
-      await localizarEntregas(pendentes, partida);
+    const { localizadas, falhas } = await localizarEntregas(
+      pendentes, partida,
+      (feitas, total, e) => {
+        const el = document.getElementById("progresso-planejar");
+        if (el) el.textContent =
+          `📍 Localizando parada ${feitas} de ${total}: ${e.nome || e.rua || "parada"}...`;
+      });
+    ultimoPlanejamento.falhas = falhas;
+    renderizar();
+
     if (localizadas.length < 2) {
-      throw new Error("Preciso localizar pelo menos 2 paradas para planejar. " +
-        "Confira cidade/estado dos endereços e tente de novo.");
+      // Nunca desistir em silêncio: mostra quais paradas
+      // falharam, por quê, e deixa corrigir ali mesmo.
+      const semInternet = falhas.some((f) => f.motivo === "rede");
+      abrirModal(`${topoModal("Não consegui planejar ainda")}
+        <div class="alerta vermelho">${semInternet
+          ? "A internet falhou ao localizar os endereços. Confira a conexão e tente de novo."
+          : `Você tem ${pendentes.length} parada(s), mas só consegui localizar ` +
+            `${localizadas.length}. Para calcular a melhor ordem, preciso ` +
+            `localizar pelo menos 2. Confira as paradas abaixo — ` +
+            `quase sempre é a cidade faltando ou errada.`}</div>
+        ${htmlFalhasLocalizacao(falhas)}
+        <div class="linha-acoes" style="flex-direction:column;align-items:stretch">
+          <button class="btn btn-principal btn-bloco btn-grande" type="button" data-acao="tentar-planejar-de-novo">🔎 Corrigi, tentar de novo</button>
+          <button class="btn btn-bloco" type="button" data-acao="fechar-modal">Fechar</button>
+        </div>`);
+      return;
     }
+
     if (!partida) partida = { lat: localizadas[0].lat, lng: localizadas[0].lng };
     const matriz = await matrizOSRM([partida,
       ...localizadas.map((e) => ({ lat: e.lat, lng: e.lng }))]);
@@ -1681,13 +2187,14 @@ async function executarPlanejamento(deOnde) {
       <ol>${planoPendente.ids.map((id) => {
         const e = localizadas.find((x) => x.id === id);
         return `<li><strong>${escapar(e.nome || "Sem nome")}</strong> —
-          ${escapar(bairroCidade(e))}${e.urgente ? " 🔴" : ""}</li>`;
+          ${escapar(bairroCidade(e) || e.cidadeDetectada || "")}${e.urgente ? " 🔴" : ""}</li>`;
       }).join("")}</ol>
-      ${suspeitas.length ? `<div class="alerta vermelho">⚠️ Fora do cálculo
-        (endereço suspeito, confira a cidade): ${suspeitas.map((e) => escapar(e.nome || e.rua)).join(", ")}</div>` : ""}
-      ${naoEncontradas.length ? `<div class="alerta">Não localizei:
-        ${naoEncontradas.map((e) => escapar(e.nome || e.rua)).join(", ")}.
-        Elas ficam no fim da lista, na ordem atual.</div>` : ""}
+      ${falhas.length ? `<div class="alerta">⚠️ <strong>Planejei com
+        ${localizadas.length} de ${pendentes.length} paradas.</strong>
+        As abaixo não foram localizadas e ficam no fim da lista, na
+        ordem atual. Se corrigir a cidade delas, planejo incluindo todas:</div>
+        ${htmlFalhasLocalizacao(falhas)}
+        <button class="btn btn-bloco" type="button" data-acao="tentar-planejar-de-novo">🔎 Corrigi, planejar incluindo todas</button>` : ""}
       <div class="linha-acoes">
         <button class="btn" data-acao="fechar-modal">Manter ordem atual</button>
         <button class="btn btn-principal" data-acao="aplicar-plano">Aplicar esta ordem</button>
@@ -1695,8 +2202,17 @@ async function executarPlanejamento(deOnde) {
   } catch (erro) {
     abrirModal(`${topoModal("Não consegui planejar")}
       <div class="alerta vermelho">${escapar(erro.message)}</div>
-      <div class="linha-acoes"><button class="btn btn-principal" data-acao="fechar-modal">Entendi</button></div>`);
+      <div class="linha-acoes" style="flex-direction:column;align-items:stretch">
+        <button class="btn btn-principal btn-bloco" type="button" data-acao="tentar-planejar-de-novo">🔎 Tentar de novo</button>
+        <button class="btn btn-bloco" type="button" data-acao="fechar-modal">Fechar</button>
+      </div>`);
   }
+}
+
+function tentarPlanejarDeNovo() {
+  aplicarCidadesRapidas(pendentesDoDia(dataSelecionada));
+  planoPendente = null;
+  executarPlanejamento(ultimoPlanejamento.deOnde || "localizacao");
 }
 
 function aplicarPlano() {
@@ -1720,52 +2236,77 @@ function aplicarPlano() {
 let encaixePendente = null; // { valores, analise }
 
 function abrirEncaixar() {
-  formularioEntrega(novaEntrega({}), "Encaixar entrega nova", async (valores) => {
-    const pendentes = pendentesDoDia(dataSelecionada);
-    if (!pendentes.length) {
-      adicionarEntrega({ ...valores, data: dataSelecionada });
-      fecharModal(); renderizar();
-      mostrarAviso("Entrega adicionada (rota estava vazia).");
+  formularioEntrega(novaEntrega({}), "Encaixar entrega nova", (valores) => {
+    executarEncaixe(valores);
+  });
+}
+
+async function executarEncaixe(valores) {
+  const pendentes = pendentesDoDia(dataSelecionada);
+  if (!pendentes.length) {
+    const entrega = adicionarEntrega({ ...valores, data: dataSelecionada });
+    renderizar();
+    localizarAoSalvar([entrega], {});
+    return;
+  }
+  abrirModal(`${topoModal("Calculando o melhor encaixe...")}
+    <p>📍 Considerando onde você está e as paradas que faltam...</p>
+    <progress max="1"></progress>`);
+  try {
+    let partida = localizacaoAtual;
+    if (!partida) {
+      try { partida = await obterLocalizacao(); }
+      catch (e) { partida = dados.config.enderecoPartida; }
+    }
+    const nova = novaEntrega({ ...valores, data: dataSelecionada });
+    const { localizadas, falhas } =
+      await localizarEntregas([...pendentes, nova], partida);
+    renderizar();
+    const novaLocalizada = localizadas.find((e) => e.id === nova.id);
+    if (!novaLocalizada) {
+      const falhaNova = falhas.find((f) => f.entrega.id === nova.id) ||
+        { tipo: "falha", entrega: nova, motivo: "nao-encontrado" };
+      encaixePendente = { valores, nova, analise: null };
+      abrirModal(`${topoModal("Não consegui localizar a entrega nova")}
+        <p>Sem localizar o endereço novo, não dá para calcular o
+          melhor encaixe. Confira a cidade e o número:</p>
+        ${htmlFalhasLocalizacao([falhaNova])}
+        <div class="linha-acoes" style="flex-direction:column;align-items:stretch">
+          <button class="btn btn-principal btn-bloco btn-grande" type="button" data-acao="encaixe-tentar-de-novo">🔎 Corrigi, tentar de novo</button>
+          <button class="btn btn-bloco" type="button" data-acao="encaixe-fim-sem-calculo">Adicionar no fim da rota mesmo assim</button>
+          <button class="btn btn-bloco" type="button" data-acao="fechar-modal">Cancelar</button>
+        </div>`);
       return;
     }
-    abrirModal(`${topoModal("Calculando o melhor encaixe...")}
-      <p>📍 Considerando onde você está e as paradas que faltam...</p>
-      <progress max="1"></progress>`);
-    try {
-      let partida = localizacaoAtual;
-      if (!partida) {
-        try { partida = await obterLocalizacao(); }
-        catch (e) { partida = dados.config.enderecoPartida; }
-      }
-      const nova = novaEntrega({ ...valores, data: dataSelecionada });
-      const { localizadas, suspeitas } =
-        await localizarEntregas([...pendentes, nova], partida);
-      const novaLocalizada = localizadas.find((e) => e.id === nova.id);
-      if (!novaLocalizada) {
-        throw new Error(suspeitas.some((e) => e.id === nova.id)
-          ? "O endereço novo foi localizado muito longe da sua região (suspeito). Confira a cidade antes de encaixar."
-          : "Não consegui localizar o endereço novo. Confira rua, cidade e estado.");
-      }
-      const atuais = pendentes.filter((e) =>
-        localizadas.some((l) => l.id === e.id));
-      if (!partida) partida = { lat: atuais[0].lat, lng: atuais[0].lng };
-      const matriz = await matrizOSRM([partida,
-        ...atuais.map((e) => ({ lat: e.lat, lng: e.lng })),
-        { lat: nova.lat, lng: nova.lng }]);
-      const analise = analisarEncaixe(matriz, atuais.length);
-      encaixePendente = { valores, nova, analise, atuais };
-      mostrarOpcoesEncaixe();
-    } catch (erro) {
-      abrirModal(`${topoModal("Não consegui calcular o encaixe")}
-        <div class="alerta vermelho">${escapar(erro.message)}</div>
-        <p>Quer adicionar mesmo assim, no fim da rota?</p>
-        <div class="linha-acoes">
-          <button class="btn" data-acao="fechar-modal">Cancelar</button>
-          <button class="btn btn-principal" data-acao="encaixe-fim-sem-calculo">Adicionar no fim</button>
-        </div>`);
-      encaixePendente = { valores, analise: null };
-    }
+    const atuais = pendentes.filter((e) =>
+      localizadas.some((l) => l.id === e.id));
+    if (!partida) partida = { lat: atuais[0].lat, lng: atuais[0].lng };
+    const matriz = await matrizOSRM([partida,
+      ...atuais.map((e) => ({ lat: e.lat, lng: e.lng })),
+      { lat: nova.lat, lng: nova.lng }]);
+    const analise = analisarEncaixe(matriz, atuais.length);
+    encaixePendente = { valores, nova, analise, atuais };
+    mostrarOpcoesEncaixe();
+  } catch (erro) {
+    encaixePendente = { valores, analise: null };
+    abrirModal(`${topoModal("Não consegui calcular o encaixe")}
+      <div class="alerta vermelho">${escapar(erro.message)}</div>
+      <p>Quer adicionar mesmo assim, no fim da rota?</p>
+      <div class="linha-acoes" style="flex-direction:column;align-items:stretch">
+        <button class="btn btn-principal btn-bloco" type="button" data-acao="encaixe-tentar-de-novo">🔎 Tentar de novo</button>
+        <button class="btn btn-bloco" type="button" data-acao="encaixe-fim-sem-calculo">Adicionar no fim</button>
+        <button class="btn btn-bloco" type="button" data-acao="fechar-modal">Cancelar</button>
+      </div>`);
+  }
+}
+
+function tentarEncaixeDeNovo() {
+  if (!encaixePendente) return;
+  const valores = { ...encaixePendente.valores };
+  document.querySelectorAll("[data-cidade-rapida]").forEach((input) => {
+    if (input.value.trim()) valores.cidade = input.value.trim();
   });
+  executarEncaixe(valores);
 }
 
 function descricaoOpcao(rotulo, opcao) {
@@ -1805,7 +2346,11 @@ function concluirEncaixe(posicao) {
   const { valores, nova } = encaixePendente;
   const entrega = adicionarEntrega(
     { ...valores, data: dataSelecionada,
-      lat: nova ? nova.lat : null, lng: nova ? nova.lng : null },
+      lat: nova ? nova.lat : null, lng: nova ? nova.lng : null,
+      precisao: nova ? nova.precisao || "" : "",
+      cidadeDetectada: nova ? nova.cidadeDetectada || "" : "",
+      suspeito: nova ? Boolean(nova.suspeito) : false,
+      confirmadoLonge: Boolean(valores.confirmadoLonge) },
     posicao);
   encaixePendente = null;
   fecharModal(); mostrarAba("rota");
@@ -2047,7 +2592,8 @@ const SECOES_AJUDA = [
         bloco... Se não tiver, deixe vazio.</li>
       <li><strong>Bairro</strong> — o bairro da entrega.</li>
       <li><strong>Cidade</strong> — a cidade da entrega. Não esqueça:
-        rua com o mesmo nome existe em várias cidades.</li>
+        rua com o mesmo nome existe em várias cidades. É o campo que
+        mais ajuda o app a encontrar o endereço.</li>
       <li><strong>Estado (UF)</strong> — já vem <strong>RS</strong>.
         Só troque se a entrega for em outro estado.</li>
       <li><strong>CEP</strong> — se souber, ajuda a acertar o endereço.
@@ -2057,7 +2603,13 @@ const SECOES_AJUDA = [
       <li><strong>Horário</strong> — só se a entrega tiver hora marcada.</li>
       <li><strong>🔴 Urgente</strong> — marque se for urgente. O app
         leva isso em conta ao planejar a rota.</li>
-    </ul>` },
+    </ul>
+    <div class="dica">📍 <strong>Ao salvar, o app já tenta localizar
+      o endereço</strong> (vale para os 4 jeitos: foto, lista, cliente
+      salvo e digitado). Se encontrar, aparece o aviso
+      “Salvo e endereço localizado”. Se não encontrar, ele avisa na
+      hora, mostra qual parada falhou e deixa você corrigir a cidade
+      ali mesmo — sem esperar a hora de planejar a rota.</div>` },
   { id: "conferir", icone: "👀", titulo: "Conferir antes de salvar",
     html: `
     <p>Depois da foto ou da lista colada, o app mostra a tela
@@ -2111,6 +2663,18 @@ const SECOES_AJUDA = [
     <div class="exemplo">Exemplo: a ordem antiga dava 18 km. A ordem
       planejada dá 12 km. Economia: 6 km, uns 15 minutos e alguns reais
       de combustível — numa rota só.</div>
+    <h3>Se alguma parada não for encontrada</h3>
+    <p>O app tenta localizar cada endereço de vários jeitos. Se mesmo
+      assim alguma parada não for encontrada, ele <strong>não desiste
+      de tudo</strong>: planeja com as paradas encontradas e avisa
+      claramente <strong>qual ficou de fora</strong>. Na mesma tela,
+      você pode corrigir a <strong>cidade</strong> da parada que
+      falhou e tocar em <strong>🔎 Corrigi, planejar incluindo
+      todas</strong>. A parada que ficou de fora continua na lista,
+      no fim, na ordem que estava — ela não some.</p>
+    <p>Para o app achar de primeira, o mais importante é preencher
+      <strong>cidade e número</strong> certos. Bairro sozinho não
+      resolve: rua com o mesmo nome existe em várias cidades.</p>
     <div class="dica">💡 O cálculo usa as ruas, mas
       <strong>não vê o trânsito ao vivo</strong>. Na hora de dirigir,
       quem desvia do trânsito é o Google Maps ou o Waze.</div>` },
@@ -2257,10 +2821,29 @@ const SECOES_AJUDA = [
       <li>Letra de mão costuma errar. Nesse caso, digite ou cole os dados
         na caixa que o app oferece quando a leitura falha.</li>
     </ul>
-    <h3>“Apareceu endereço suspeito”</h3>
+    <h3>“Não encontrei essa parada” / parada ficou fora do cálculo</h3>
+    <p>Quer dizer que o app não achou aquele endereço no mapa. A tela
+      mostra <strong>qual parada foi</strong> e deixa corrigir ali
+      mesmo. Confira, nesta ordem:</p>
+    <ol>
+      <li>A <strong>cidade</strong> está preenchida e certa? É o erro
+        mais comum. Bairro não substitui a cidade.</li>
+      <li>O <strong>número</strong> está certo? Número trocado na foto
+        ou na lista também atrapalha.</li>
+      <li>O nome da <strong>rua</strong> está escrito certo, sem
+        abreviação estranha?</li>
+      <li>Se souber o <strong>CEP</strong>, preencha: ele ajuda muito.</li>
+    </ol>
+    <p>Corrija no campo <strong>Cidade dessa parada</strong> (ou toque
+      em <strong>✏️ Editar endereço</strong> para arrumar tudo) e toque
+      em <strong>🔎 Tentar de novo</strong>. Se as outras paradas foram
+      encontradas, o app planeja a rota com elas e só aquela fica no
+      fim da lista, esperando a correção.</p>
+    <h3>“Apareceu endereço muito longe”</h3>
     <p>Quer dizer que o endereço foi localizado a mais de 100 km de você —
       quase sempre é <strong>cidade errada ou faltando</strong>, porque
-      rua com o mesmo nome existe em várias cidades.</p>
+      rua com o mesmo nome existe em várias cidades. A tela mostra em
+      qual cidade ele caiu, para você conferir.</p>
     <ol>
       <li>Toque no lápis <strong>✏️</strong> da parada.</li>
       <li>Confira a <strong>cidade</strong> e o <strong>estado</strong>.</li>
@@ -2411,9 +2994,10 @@ const acoes = {
   "nova-entrega": () => formularioEntrega(
     novaEntrega({ cidade: dados.config.cidadePadrao || "" }),
     "Nova entrega", (valores) => {
-      adicionarEntrega({ ...valores, data: dataSelecionada });
-      fecharModal(); renderizar();
-      mostrarAviso("Entrega adicionada à rota.");
+      const entrega = adicionarEntrega(
+        { ...valores, data: dataSelecionada });
+      renderizar();
+      localizarAoSalvar([entrega], {});
     }),
   "foto": () => abrirFoto(),
   "colar": () => abrirColarLista(),
@@ -2471,10 +3055,21 @@ const acoes = {
     }
   },
 
-  // Planejamento e encaixe
+  // Planejamento, encaixe e localização de endereços
   "planejar": () => abrirPlanejar(),
   "planejar-de": (el) => executarPlanejamento(el.dataset.de),
+  "tentar-planejar-de-novo": () => tentarPlanejarDeNovo(),
   "aplicar-plano": () => aplicarPlano(),
+  "tentar-localizar-de-novo": () => {
+    if (localizacaoAoSalvarPendente) {
+      aplicarCidadesRapidas(localizacaoAoSalvarPendente.itens);
+    }
+    tentarLocalizarAoSalvar();
+  },
+  "continuar-sem-localizar": () => continuarSemLocalizar(),
+  "editar-item-localizar": (el) => editarItemLocalizar(el.dataset.id),
+  "confirmar-longe-item": (el) => confirmarLongeItem(el.dataset.id),
+  "encaixe-tentar-de-novo": () => tentarEncaixeDeNovo(),
   "encaixe-melhor": () => concluirEncaixe(encaixePendente.analise.melhor.posicao),
   "encaixe-agora": () => concluirEncaixe(0),
   "encaixe-fim": () => concluirEncaixe(encaixePendente.atuais.length),
@@ -2504,9 +3099,9 @@ const acoes = {
   "cliente-para-rota": (el) => {
     const c = dados.clientes.find((x) => x.id === el.dataset.id);
     if (!c) return;
-    clienteParaEntrega(c);
-    fecharModal(); mostrarAba("rota");
-    mostrarAviso(`${c.nome} adicionado(a) à rota.`);
+    const entrega = clienteParaEntrega(c);
+    mostrarAba("rota");
+    localizarAoSalvar([entrega], {});
   },
 
   // Consumo
