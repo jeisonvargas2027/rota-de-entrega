@@ -7,8 +7,8 @@
   <meta name="description" content="Rotas de Entrega — planeje a ordem das entregas, economize tempo e combustível e controle o consumo do veículo." />
   <title>Rotas de Entrega</title>
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" href="icons/icon-192.png" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="icon" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
   <style>
 /* Rotas de Entrega — estilos (pensado para celular, botões grandes) */
 :root {
@@ -38,7 +38,7 @@ body {
 .topo h1 { font-size: 19px; margin: 0; line-height: 1.1; }
 .topo p { margin: 2px 0 0; font-size: 13px; opacity: .85; }
 .topo-acoes {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  display: grid; grid-template-columns: 1fr; gap: 8px;
   flex: 1 1 100%; position: relative; z-index: 1;
 }
 .topo-acoes .btn-topo {
@@ -46,6 +46,27 @@ body {
   touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
 .cartao-atalhos { border: 2px solid var(--verde); }
+.versao-app { font-size: 12px; opacity: .85; white-space: nowrap; }
+
+/* Faixa grande de baixar/instalar: aparece logo ao abrir (aba Rota)
+   para quem ainda não instalou; some de vez depois de instalar. */
+.banner-instalar {
+  max-width: 720px; margin: 12px auto 0; padding: 0 14px;
+}
+.banner-instalar button {
+  width: 100%; min-height: 80px; padding: 16px 14px;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 4px;
+  background: var(--amarelo); color: #1c2420;
+  border: 3px solid var(--verde-escuro); border-radius: 16px;
+  font-size: 21px; font-weight: 800; line-height: 1.2; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.banner-instalar button:active { transform: scale(.98); }
+.banner-instalar button span { font-size: 14px; font-weight: 600; }
+/* Já instalado (standalone ou marca local): a faixa nem aparece. */
+html.app-instalado #banner-instalar { display: none !important; }
 .cartao-atalhos .grade-2 .btn { min-height: 56px; }
 .sucesso {
   background: #e0f2e9; border: 1px solid #9fd3b8; color: var(--verde-escuro);
@@ -216,7 +237,26 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
     // Captura o convite de instalação o mais cedo possível: o Chrome
     // pode disparar este evento antes de o restante do app carregar.
     window.__conviteInstalacao = null;
-    window.__appInstalado = false;
+    // Já instalado? (abriu pelo ícone = standalone, ou marca guardada
+    // de uma instalação anterior nesta mesma origem.) Detectado já no
+    // <head> para a faixa de baixar nem piscar na tela de quem instalou.
+    window.__appInstalado = (function () {
+      var standalone =
+        (window.matchMedia &&
+         window.matchMedia("(display-mode: standalone)").matches) ||
+        window.navigator.standalone === true;
+      var marcado = false;
+      try {
+        marcado = window.localStorage.getItem("rotas-app-instalado") === "1";
+        if (standalone) {
+          window.localStorage.setItem("rotas-app-instalado", "1");
+        }
+      } catch (e) { /* sem localStorage: vale só o standalone */ }
+      return Boolean(standalone || marcado);
+    })();
+    if (window.__appInstalado) {
+      document.documentElement.classList.add("app-instalado");
+    }
     window.addEventListener("beforeinstallprompt", function (ev) {
       ev.preventDefault();
       window.__conviteInstalacao = ev;
@@ -225,6 +265,9 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
     window.addEventListener("appinstalled", function () {
       window.__appInstalado = true;
       window.__conviteInstalacao = null;
+      try { window.localStorage.setItem("rotas-app-instalado", "1"); }
+      catch (e) { /* ignora */ }
+      document.documentElement.classList.add("app-instalado");
       if (window.__atualizarBotoesInstalar) window.__atualizarBotoesInstalar();
     });
   </script>
@@ -232,19 +275,39 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 <body>
   <header class="topo">
     <div class="topo-titulo">
-      <img src="icons/icon-192.png" alt="" class="logo" />
+      <!-- Logo embutido no próprio arquivo: nunca aparece ícone de
+           erro, mesmo se algum arquivo faltar no GitHub. -->
+      <svg class="logo" viewBox="0 0 48 48" role="img" aria-label="Rotas de Entrega">
+        <rect width="48" height="48" rx="11" fill="#ffc107"/>
+        <path d="M10 36 C18 36 16 24 24 24 C31 24 31 15 38 13"
+          fill="none" stroke="#08553d" stroke-width="3.5"
+          stroke-linecap="round" stroke-dasharray="1 6"/>
+        <circle cx="10" cy="36" r="4" fill="#08553d"/>
+        <path d="M38 5c-4.4 0-8 3.5-8 7.8C30 18.6 38 26 38 26s8-7.4 8-13.2C46 8.5 42.4 5 38 5z"
+          fill="#c62828" transform="translate(-4 2) scale(.92)"/>
+        <circle cx="31" cy="14" r="3.2" fill="#fff"/>
+      </svg>
       <div>
         <h1>Rotas de Entrega</h1>
-        <p id="topo-subtitulo">Sua rota do dia</p>
+        <p><span id="topo-subtitulo">Sua rota do dia</span>
+          <span class="versao-app">· versão 6</span></p>
       </div>
     </div>
     <div class="topo-acoes">
-      <button id="btn-instalar" class="btn btn-claro btn-topo" type="button"
-        data-acao="instalar-app">⬇ Baixar / instalar o app</button>
       <button id="btn-config" class="btn btn-claro btn-topo" type="button"
         data-acao="configuracoes" aria-label="Abrir configurações e backup">⚙️ Configurações</button>
     </div>
   </header>
+
+  <!-- Faixa grande de baixar/instalar: fica no HTML desde a primeira
+       pintura (não depende de script nem do Chrome oferecer), no topo
+       da tela inicial. Some de vez depois que o app é instalado. -->
+  <div id="banner-instalar" class="banner-instalar">
+    <button id="btn-instalar" type="button" data-acao="instalar-app">
+      ⬇ Baixar / instalar o app
+      <span>Toque aqui para colocar o ícone na tela inicial do celular</span>
+    </button>
+  </div>
 
   <main id="conteudo">
     <section id="aba-rota" class="aba ativa"></section>
@@ -940,6 +1003,7 @@ function mostrarAba(nome) {
     ajuda: "Tutorial de uso",
   };
   document.getElementById("topo-subtitulo").textContent = subtitulos[nome];
+  if (window.__atualizarBotoesInstalar) window.__atualizarBotoesInstalar();
   renderizar();
 }
 
@@ -1009,12 +1073,9 @@ function renderizarRota() {
 
   document.getElementById("aba-rota").innerHTML = `
     <div class="cartao cartao-atalhos">
-      <h2>📱 App e ajustes</h2>
-      <div class="grade-2">
-        <button class="btn btn-principal" type="button" data-acao="instalar-app">⬇ Baixar / instalar o app</button>
-        <button class="btn" type="button" data-acao="configuracoes">⚙️ Configurações</button>
-      </div>
-      <p class="texto-cinza" style="margin:10px 0 0">Instale pelo link do GitHub Pages (https) para abrir pelo ícone do celular. Nas Configurações ficam estado, cidade, ponto de partida, consumo e preço do combustível.</p>
+      <h2>⚙️ Ajustes</h2>
+      <button class="btn btn-principal btn-bloco" type="button" data-acao="configuracoes">⚙️ Configurações</button>
+      <p class="texto-cinza" style="margin:10px 0 0">Nas Configurações ficam estado, cidade, ponto de partida, consumo e preço do combustível.</p>
     </div>
     <div class="barra-data">
       <button class="btn" data-acao="dia-anterior" aria-label="Dia anterior">‹</button>
@@ -1856,22 +1917,23 @@ function importarBackup() {
 // ============================================================
 // ajuda.js — tutorial de uso para leigos (aba Ajuda).
 // Linguagem simples, passo a passo numerado, exemplos fictícios.
-// Pacote simples: index.html + sw.js + manifest.webmanifest + icons/.
+// Pacote simples: 5 arquivos soltos na raiz, sem pasta.
 // ============================================================
 "use strict";
 
 const SECOES_AJUDA = [
-  { id: "github", icone: "☁️", titulo: "Colocar o app no GitHub (só 4 itens)",
+  { id: "github", icone: "☁️", titulo: "Colocar o app no GitHub (5 arquivos soltos)",
     html: `
-    <p>O app inteiro são só <strong>4 itens</strong>:
-      <strong>index.html</strong>, <strong>sw.js</strong>,
-      <strong>manifest.webmanifest</strong> e a pasta
-      <strong>icons</strong>. É só subir esses 4 no GitHub, uma vez,
-      e o app ganha um link próprio para abrir e instalar no celular.</p>
+    <p>O app inteiro são só <strong>5 arquivos soltos</strong>, sem
+      pasta nenhuma: <strong>index.html</strong>, <strong>sw.js</strong>,
+      <strong>manifest.webmanifest</strong>, <strong>icon-192.png</strong>
+      e <strong>icon-512.png</strong>. É só subir os 5 no GitHub, uma
+      vez, e o app ganha um link próprio para abrir e instalar no
+      celular.</p>
     <h3>Passo a passo</h3>
     <ol>
-      <li>Descompacte o arquivo <strong>.zip</strong> no computador.
-        Dentro dele estão os 4 itens acima, soltos.</li>
+      <li>Descompacte o arquivo <strong>.zip</strong> (no computador ou
+        no celular). Dentro dele estão os 5 arquivos acima, soltos.</li>
       <li>Entre em <strong>github.com</strong> e faça login
         (se não tiver conta, crie uma grátis).</li>
       <li>Toque no <strong>+</strong> no canto da tela e depois em
@@ -1882,10 +1944,10 @@ const SECOES_AJUDA = [
       <li>Na página que abrir, toque no link
         <strong>“uploading an existing file”</strong>
         (enviar um arquivo existente).</li>
-      <li>Arraste para a página os <strong>4 itens</strong>:
+      <li>Selecione e envie os <strong>5 arquivos</strong> de uma vez:
         <strong>index.html</strong>, <strong>sw.js</strong>,
-        <strong>manifest.webmanifest</strong> e a pasta
-        <strong>icons</strong> inteira.</li>
+        <strong>manifest.webmanifest</strong>, <strong>icon-192.png</strong>
+        e <strong>icon-512.png</strong>. Todos soltos, sem pasta.</li>
       <li>Espere carregar e toque no botão verde
         <strong>Commit changes</strong>.</li>
       <li>Toque em <strong>Settings</strong> (configurações) e depois
@@ -1900,17 +1962,48 @@ const SECOES_AJUDA = [
       arquivo <strong>.zip fechado</strong>, ou subir uma
       <strong>pasta com os arquivos dentro</strong> dela. Aí o GitHub
       não acha o <strong>index.html</strong> na raiz e o link abre
-      página de erro. O certo: descompactar primeiro e subir os
-      4 itens soltos, direto na raiz do repositório.</div>
+      página de erro, e esquecer os ícones impede o Chrome de oferecer
+      a instalação. O certo: descompactar primeiro e subir os
+      5 arquivos soltos, direto na raiz do repositório.</div>
     <div class="dica">📱 <strong>Para baixar/instalar:</strong> abra o
       link <strong>https</strong> do GitHub Pages no Chrome do celular e
-      toque no botão grande <strong>⬇ Baixar / instalar o app</strong>
-      (topo da tela e aba Rota). Abrindo o <strong>index.html</strong>
-      direto do zip, o Chrome não deixa instalar.</div>
-    <p>Para atualizar o app no futuro, é só subir o
-      <strong>index.html</strong> novo por cima do antigo, do mesmo
-      jeito. Seus dados (entregas, clientes, consumo) ficam salvos
-      no celular e não se perdem na atualização.</p>` },
+      toque na faixa amarela grande
+      <strong>⬇ Baixar / instalar o app</strong> no topo da tela
+      inicial. Depois de instalado, a faixa some de vez. Abrindo o
+      <strong>index.html</strong> direto do zip, o Chrome não deixa
+      instalar. No topo da tela aparece a <strong>versão</strong> do
+      app (ex.: versão 6) para você confirmar que está atualizado.</div>
+    <h3>Atualizar o repositório que já existe</h3>
+    <ol>
+      <li>Descompacte o <strong>.zip</strong> novo. Dentro estão os
+        <strong>5 arquivos soltos</strong>: <strong>index.html</strong>,
+        <strong>sw.js</strong>, <strong>manifest.webmanifest</strong>,
+        <strong>icon-192.png</strong> e <strong>icon-512.png</strong>.</li>
+      <li>No GitHub, abra o repositório <strong>rota-de-entrega</strong>
+        e toque em <strong>Add file</strong> →
+        <strong>Upload files</strong>.</li>
+      <li>Selecione os <strong>5 arquivos</strong> de uma vez (todos
+        soltos, sem pasta) e confirme no botão verde
+        <strong>Commit changes</strong>. Eles substituem os antigos.</li>
+      <li>Confira na lista de arquivos do repositório se aparecem os
+        dois desenhos: <strong>icon-192.png</strong> e
+        <strong>icon-512.png</strong>. Sem esses dois arquivos no
+        GitHub, o Chrome <strong>não oferece a instalação</strong> e o
+        logo do app quebra — foi o que aconteceu antes.</li>
+      <li>Espere 1 ou 2 minutos para o GitHub Pages atualizar,
+        <strong>feche a aba do app</strong> no celular e abra de novo:
+        <strong>https://jeisonvargas2027.github.io/rota-de-entrega/</strong></li>
+      <li>Confira a <strong>versão</strong> escrita no topo da tela
+        (ex.: <strong>versão 6</strong>) e a faixa amarela
+        <strong>⬇ Baixar / instalar o app</strong>: se apareceram,
+        atualizou. Toque na faixa para instalar; depois de instalado,
+        ela some e a barra com o endereço do site também some ao abrir
+        pelo ícone na tela inicial.</li>
+    </ol>
+    <p>Seus dados (entregas, clientes, consumo) ficam salvos no celular
+      e não se perdem na atualização. E lembre: a <strong>barra com o
+      endereço do site</strong> no topo só some depois de instalar o
+      app e abrir pelo ícone na tela inicial.</p>` },
   { id: "comecando", icone: "🚀", titulo: "Começando",
     html: `
     <p>Este app organiza suas entregas do dia e calcula a ordem que
@@ -1925,9 +2018,9 @@ const SECOES_AJUDA = [
       <li>Abra o <strong>link https do app</strong> no <strong>Chrome</strong>
         do celular. Não abra dentro do WhatsApp ou de outro aplicativo:
         se acontecer, copie o link e cole no Chrome.</li>
-      <li>Toque no botão grande <strong>⬇ Baixar / instalar o app</strong>.
-        Ele fica no topo da tela e também na aba <strong>Rota</strong>,
-        e <strong>nunca some</strong>.</li>
+      <li>Toque na faixa amarela grande
+        <strong>⬇ Baixar / instalar o app</strong>, logo no topo da
+        tela inicial (aba <strong>Rota</strong>), assim que o app abre.</li>
       <li>Se o Chrome mostrar a janela de instalação, toque em
         <strong>Instalar</strong>. Pronto.</li>
       <li>Se a janela não aparecer, o próprio botão mostra o passo a passo.
@@ -1935,12 +2028,18 @@ const SECOES_AJUDA = [
         escolha <strong>Instalar app</strong> ou
         <strong>Adicionar à tela inicial</strong>.</li>
       <li>Confirme. O ícone <strong>Rotas</strong> aparece na tela inicial.
-        Daí em diante, abra o app por esse ícone. Quando já estiver
-        instalado, o botão passa a dizer <strong>✅ App já instalado</strong>.</li>
+        Daí em diante, abra o app por esse ícone — e a faixa amarela de
+        baixar <strong>some de vez</strong>, porque já está instalado.</li>
     </ol>
     <p>No iPhone: abra o link https no <strong>Safari</strong>, toque em
       <strong>Compartilhar</strong> e depois em
       <strong>Adicionar à Tela de Início</strong>.</p>
+    <div class="dica">🌐 <strong>E a barra com o endereço do site
+      (github.io) no topo?</strong> Essa barra é do navegador e
+      <strong>só some quando o app está instalado</strong> e você abre
+      pelo <strong>ícone Rotas na tela inicial</strong> — aí ele abre
+      como aplicativo, sem barra de endereço. Dentro do navegador não
+      tem como esconder essa barra; por isso vale instalar.</div>
     <h3>Configurações</h3>
     <p>Toque no botão grande <strong>⚙️ Configurações</strong> no topo da
       tela ou na aba Rota. Lá você ajusta o <strong>estado padrão (RS)</strong>,
@@ -2245,9 +2344,15 @@ const SECOES_AJUDA = [
     </ul>
     <h3>“O app não instala / não aparece opção para baixar”</h3>
     <ul>
-      <li>O botão <strong>⬇ Baixar / instalar o app</strong> fica sempre
-        no topo da tela e na aba Rota. Toque nele: ou o Chrome abre a
-        instalação, ou o app mostra o passo a passo.</li>
+      <li>A faixa amarela grande <strong>⬇ Baixar / instalar o app</strong>
+        fica no topo da tela inicial (aba Rota) enquanto o app não está
+        instalado. Toque nela: ou o Chrome abre a instalação, ou o app
+        mostra o passo a passo.</li>
+      <li>Confira a <strong>versão</strong> escrita no topo da tela
+        (ex.: <strong>versão 6</strong>). Se não aparecer versão nenhuma,
+        você está numa versão antiga guardada no celular: feche a aba,
+        abra o link de novo e espere carregar — o app se atualiza
+        sozinho.</li>
       <li>Confira o endereço: precisa ser o <strong>link https do
         GitHub Pages</strong>. Abrindo o <strong>index.html</strong> do
         zip/arquivos do celular, não instala.</li>
@@ -2256,8 +2361,9 @@ const SECOES_AJUDA = [
       <li>Nos <strong>três pontinhos ⋮</strong> do Chrome, procure
         <strong>Instalar app</strong> ou
         <strong>Adicionar à tela inicial</strong>.</li>
-      <li>Se o botão disser <strong>✅ App já instalado</strong>, ele já
-        está no celular: abra pelo ícone <strong>Rotas</strong> na tela inicial.</li>
+      <li>Se a faixa amarela <strong>não aparece</strong>, o app já está
+        instalado neste celular: abra pelo ícone <strong>Rotas</strong>
+        na tela inicial.</li>
     </ul>
     <h3>“Troquei de celular e os dados sumiram”</h3>
     <p>Os dados ficam no aparelho, não na internet. No celular antigo,
@@ -2289,6 +2395,7 @@ function renderizarAjuda() {
   document.getElementById("aba-ajuda").innerHTML = `
     <div class="cartao ajuda-intro">
       <h2>❓ Como usar o app</h2>
+      <p class="texto-cinza">Rotas de Entrega · <strong>versão 6</strong></p>
       <p>Passo a passo simples, sem palavra difícil. Toque num assunto
         abaixo para ir direto a ele, ou busque por uma palavra
         (ex.: foto, backup, combustível).</p>
@@ -2520,22 +2627,41 @@ document.getElementById("modal-fundo").addEventListener("click", (ev) => {
 });
 
 // ---------- Instalar / baixar o app (PWA) ----------
-// O botão NUNCA some. Se o Chrome oferecer a instalação, ele abre a
-// janela oficial. Se não oferecer (arquivo local, navegador embutido,
-// já instalado etc.), ele abre o passo a passo em linguagem simples.
+// A faixa amarela grande (#banner-instalar) já vem no HTML, visível
+// na primeira pintura para quem ainda não instalou — não depende do
+// Chrome oferecer a instalação. Tocou: se o Chrome ofereceu, abre a
+// janela oficial; se não, abre o passo a passo. Depois de instalado
+// (evento appinstalled, abertura pelo ícone/standalone ou marca
+// local), a faixa SOME de vez: nenhum botão de baixar fica na tela.
+const CHAVE_APP_INSTALADO = "rotas-app-instalado";
+
 function appJaInstalado() {
-  return Boolean(window.__appInstalado) ||
-    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
-    window.navigator.standalone === true;
+  if (window.__appInstalado) return true;
+  if ((window.matchMedia &&
+       window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator.standalone === true) return true;
+  try {
+    return window.localStorage.getItem(CHAVE_APP_INSTALADO) === "1";
+  } catch (e) { return false; }
 }
+
+function marcarAppInstalado() {
+  window.__appInstalado = true;
+  window.__conviteInstalacao = null;
+  try { window.localStorage.setItem(CHAVE_APP_INSTALADO, "1"); }
+  catch (e) { /* ignora */ }
+  document.documentElement.classList.add("app-instalado");
+}
+
 function atualizarBotoesInstalar() {
-  const rotulo = appJaInstalado()
-    ? "✅ App já instalado" : "⬇ Baixar / instalar o app";
-  document.querySelectorAll('[data-acao="instalar-app"]').forEach((btn) => {
-    btn.textContent = rotulo;
-    btn.classList.remove("oculto");
-    btn.removeAttribute("hidden");
-  });
+  const banner = document.getElementById("banner-instalar");
+  if (!banner) return;
+  if (appJaInstalado()) marcarAppInstalado();
+  // Só na tela inicial (aba Rota) e só para quem ainda não instalou.
+  const mostrar = !appJaInstalado() &&
+    (typeof abaAtual === "undefined" || abaAtual === "rota");
+  banner.classList.toggle("oculto", !mostrar);
+  banner.hidden = !mostrar;
 }
 window.__atualizarBotoesInstalar = atualizarBotoesInstalar;
 
@@ -2543,9 +2669,6 @@ function instrucoesInstalar() {
   const arquivoLocal = window.location.protocol === "file:";
   const ehIphone = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
   abrirModal(`${topoModal("⬇ Baixar / instalar o app")}
-    ${appJaInstalado()
-      ? `<div class="sucesso">✅ O app já está instalado neste aparelho. Abra pelo ícone “Rotas” na tela inicial.</div>`
-      : ""}
     <div class="alerta ${arquivoLocal ? "vermelho" : ""}">${arquivoLocal
       ? "<strong>Você abriu o arquivo direto do celular/zip.</strong><br>Assim o Chrome não deixa instalar. "
       : ""}A instalação só funciona abrindo o
@@ -2556,13 +2679,15 @@ function instrucoesInstalar() {
     <ol style="font-size:16px;line-height:1.55;padding-left:24px">
       <li>Abra o <strong>link https do GitHub Pages</strong> no <strong>Chrome</strong>
         (não dentro do WhatsApp, Facebook ou outro app).</li>
-      <li>Toque no botão grande <strong>⬇ Baixar / instalar o app</strong> aqui no app.
+      <li>Toque na faixa amarela grande
+        <strong>⬇ Baixar / instalar o app</strong> no topo da tela.
         Se o Chrome mostrar a janela de instalação, toque em <strong>Instalar</strong>.</li>
       <li>Se a janela não aparecer, toque nos <strong>três pontinhos ⋮</strong>
         no canto do Chrome.</li>
       <li>Toque em <strong>Instalar app</strong> ou
         <strong>Adicionar à tela inicial</strong> e confirme.</li>
-      <li>Pronto: o ícone <strong>Rotas</strong> aparece na tela inicial do celular.</li>
+      <li>Pronto: o ícone <strong>Rotas</strong> aparece na tela inicial do
+        celular e a faixa amarela <strong>some de vez</strong>.</li>
     </ol>
     ${ehIphone ? `<h3>No iPhone (Safari)</h3>
     <ol style="font-size:16px;line-height:1.55;padding-left:24px">
@@ -2571,6 +2696,9 @@ function instrucoesInstalar() {
       <li>Toque em <strong>Adicionar à Tela de Início</strong> e confirme.</li>
     </ol>` : `<p class="texto-cinza">No iPhone: abra o link no Safari, toque em
       <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>`}
+    <div class="alerta">🌐 A <strong>barra com o endereço do site</strong>
+      no topo é do navegador: ela <strong>só some depois de instalar</strong>
+      e abrir pelo <strong>ícone Rotas na tela inicial</strong>.</div>
     <div class="alerta">💡 Se você abriu o link dentro de outro aplicativo e não
       aparece “Instalar”, toque nos três pontinhos e escolha
       <strong>Abrir no Chrome</strong> (ou copie o link e cole no Chrome).</div>
@@ -2578,18 +2706,21 @@ function instrucoesInstalar() {
 }
 
 async function abrirInstalarApp() {
-  atualizarBotoesInstalar();
-  if (appJaInstalado()) { instrucoesInstalar(); return; }
+  if (appJaInstalado()) { marcarAppInstalado(); atualizarBotoesInstalar(); return; }
   const convite = window.__conviteInstalacao;
   if (convite && typeof convite.prompt === "function") {
     try {
       await convite.prompt();
       const escolha = convite.userChoice ? await convite.userChoice : null;
       window.__conviteInstalacao = null;
-      atualizarBotoesInstalar();
       if (escolha && escolha.outcome === "accepted") {
+        // Baixou/instalou: a faixa some na hora (o evento appinstalled
+        // confirma logo em seguida).
+        marcarAppInstalado();
+        atualizarBotoesInstalar();
         mostrarAviso("Instalando… o ícone vai aparecer na tela inicial. 🎉");
       } else {
+        atualizarBotoesInstalar();
         instrucoesInstalar();
       }
       return;
@@ -2606,8 +2737,7 @@ window.addEventListener("beforeinstallprompt", (ev) => {
   atualizarBotoesInstalar();
 });
 window.addEventListener("appinstalled", () => {
-  window.__appInstalado = true;
-  window.__conviteInstalacao = null;
+  marcarAppInstalado();
   atualizarBotoesInstalar();
   mostrarAviso("App instalado! Abra pelo ícone na tela inicial. 🎉");
 });
@@ -2615,11 +2745,25 @@ atualizarBotoesInstalar();
 
 // Service worker: interface disponível offline depois da 1ª visita.
 // Caminho relativo: funciona na subpasta do GitHub Pages do repositório.
+// updateViaCache "none": o navegador busca o sw.js novo na rede (sem
+// cache HTTP), então uma versão nova do app é percebida na hora. Se um
+// service worker novo assumir o controle de uma página antiga, a
+// página recarrega uma vez para não ficar presa na versão velha.
 if ("serviceWorker" in navigator &&
     (window.location.protocol === "https:" ||
      window.location.hostname === "localhost" ||
      window.location.hostname === "127.0.0.1")) {
-  navigator.serviceWorker.register("sw.js", { scope: "./" })
+  const tinhaControlador = Boolean(navigator.serviceWorker.controller);
+  let recarregou = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (tinhaControlador && !recarregou) {
+      recarregou = true;
+      window.location.reload();
+    }
+  });
+  navigator.serviceWorker.register("sw.js",
+      { scope: "./", updateViaCache: "none" })
+    .then((registro) => registro.update())
     .catch(() => {});
 }
 
