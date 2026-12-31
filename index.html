@@ -46,7 +46,6 @@ body {
   touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
 .cartao-atalhos { border: 2px solid var(--verde); }
-.versao-app { font-size: 12px; opacity: .85; white-space: nowrap; }
 
 /* Faixa grande de baixar/instalar: aparece logo ao abrir (aba Rota)
    para quem ainda não instalou; some de vez depois de instalar. */
@@ -275,8 +274,7 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 <body>
   <header class="topo">
     <div class="topo-titulo">
-      <!-- Logo embutido no próprio arquivo: nunca aparece ícone de
-           erro, mesmo se algum arquivo faltar no GitHub. -->
+      <!-- Logo do app -->
       <svg class="logo" viewBox="0 0 48 48" role="img" aria-label="Rotas de Entrega">
         <rect width="48" height="48" rx="11" fill="#ffc107"/>
         <path d="M10 36 C18 36 16 24 24 24 C31 24 31 15 38 13"
@@ -289,13 +287,12 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
       </svg>
       <div>
         <h1>Rotas de Entrega</h1>
-        <p><span id="topo-subtitulo">Sua rota do dia</span>
-          <span class="versao-app">· versão 6</span></p>
+        <p><span id="topo-subtitulo">Sua rota do dia</span></p>
       </div>
     </div>
     <div class="topo-acoes">
       <button id="btn-config" class="btn btn-claro btn-topo" type="button"
-        data-acao="configuracoes" aria-label="Abrir configurações e backup">⚙️ Configurações</button>
+        data-acao="configuracoes" aria-label="Abrir configurações">⚙️ Configurações</button>
     </div>
   </header>
 
@@ -333,7 +330,7 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 
   <script>
 // ============================================================
-// Rotas de Entrega (versão standalone / PWA)
+// Rotas de Entrega
 // core.js — estado do app, salvamento no aparelho e utilidades.
 //
 // Os dados ficam no localStorage do navegador/celular de quem
@@ -575,7 +572,7 @@ async function geocodificar(endereco, ancora) {
     "https://nominatim.openstreetmap.org/search?" + params.toString(),
     { headers: { "Accept": "application/json" } }
   );
-  if (!resposta.ok) throw new Error("Serviço de endereços indisponível agora.");
+  if (!resposta.ok) throw new Error("Não consegui localizar os endereços agora. Confira a internet e tente de novo.");
   const lista = await resposta.json();
   if (!lista.length) return null;
   const ponto = { lat: parseFloat(lista[0].lat), lng: parseFloat(lista[0].lon) };
@@ -626,7 +623,7 @@ async function matrizOSRM(pontos) {
   const url = "https://router.project-osrm.org/table/v1/driving/" +
     caminho + "?annotations=duration,distance";
   const resposta = await fetch(url);
-  if (!resposta.ok) throw new Error("Serviço de rotas (OSRM) indisponível agora.");
+  if (!resposta.ok) throw new Error("Não consegui calcular as rotas agora. Confira a internet e tente de novo.");
   const json = await resposta.json();
   if (json.code !== "Ok") throw new Error("Não consegui calcular as rotas entre os endereços.");
   return {
@@ -758,8 +755,8 @@ function carregarTesseract() {
       script.onload = () => resolve(window.Tesseract);
       script.onerror = () => {
         promessaTesseract = null;
-        reject(new Error("Sem internet para baixar o leitor de foto. " +
-          "Conecte-se uma vez para ativar a leitura; depois ela funciona no aparelho."));
+        reject(new Error("Sem internet para preparar a leitura da foto. " +
+          "Conecte-se e tente de novo."));
       };
       document.head.appendChild(script);
     });
@@ -1547,11 +1544,10 @@ async function processarFoto(arquivo) {
   const fotoUrl = URL.createObjectURL(arquivo);
   abrirModal(`${topoModal("Lendo a foto...")}
     <img class="foto-previa" src="${fotoUrl}" alt="Foto da nota ou etiqueta" />
-    <p id="ocr-etapa">Preparando o leitor de texto...</p>
+    <p id="ocr-etapa">Preparando a leitura da foto...</p>
     <progress id="ocr-progresso" max="1" value="0"></progress>
-    <p class="texto-cinza">🔒 A foto é lida no seu próprio aparelho e
-      <strong>não é enviada para nenhum servidor</strong>. Na primeira
-      leitura é preciso internet para baixar o leitor (uma vez só).</p>`);
+    <p class="texto-cinza">🔒 A foto fica no seu próprio aparelho.
+      Na primeira leitura pode demorar um pouco; deixe a internet ligada.</p>`);
   try {
     const texto = await lerTextoDaFoto(arquivo, (fracao, etapa) => {
       const barra = document.getElementById("ocr-progresso");
@@ -1560,7 +1556,7 @@ async function processarFoto(arquivo) {
       if (rotulo) rotulo.textContent =
         etapa.includes("recogniz") ? "Lendo o texto da foto..."
         : etapa.includes("load") || etapa.includes("initial")
-          ? "Baixando/preparando o leitor (primeira vez)..."
+          ? "Preparando a leitura (primeira vez)..."
           : "Lendo a foto...";
     });
     if (!texto || texto.replace(/\W/g, "").length < 8) {
@@ -1807,7 +1803,7 @@ function abrirEscolherCliente() {
         </div></div>`).join("")}`);
 }
 
-// ---------- Configurações e backup ----------
+// ---------- Configurações e cópia dos dados ----------
 function abrirConfiguracoes(mensagemSucesso) {
   const cfg = dados.config;
   const base = cfg.enderecoPartida;
@@ -1852,12 +1848,13 @@ function abrirConfiguracoes(mensagemSucesso) {
       ${base ? `<button class="btn btn-perigo" type="button" data-acao="apagar-base">Apagar base</button>` : ""}
     </div>
     <hr style="border:0;border-top:1px solid var(--borda);margin:18px 0" />
-    <h3>💾 Backup dos dados</h3>
-    <p class="texto-cinza">Os dados ficam salvos neste aparelho. Exporte o
-      backup para não perder nada ao trocar de celular, e importe no aparelho novo.</p>
+    <h3>💾 Cópia dos seus dados</h3>
+    <p class="texto-cinza">Os dados ficam salvos neste aparelho. Guarde uma
+      cópia para não perder nada ao trocar de celular, e restaure a cópia
+      no aparelho novo.</p>
     <div class="linha-acoes">
-      <button class="btn" type="button" data-acao="exportar-backup">⬇️ Exportar backup</button>
-      <button class="btn" type="button" data-acao="importar-backup">⬆️ Importar backup</button>
+      <button class="btn" type="button" data-acao="exportar-backup">💾 Guardar uma cópia</button>
+      <button class="btn" type="button" data-acao="importar-backup">📂 Restaurar uma cópia</button>
     </div>
     <button class="btn btn-bloco" type="button" data-acao="fechar-modal" style="margin-top:14px">← Fechar / voltar</button>`);
   const form = document.getElementById("form-config");
@@ -1884,10 +1881,10 @@ function exportarBackup() {
     { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `rotas-de-entrega-backup-${hojeISO()}.json`;
+  a.download = `rotas-de-entrega-copia-${hojeISO()}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  mostrarAviso("Backup exportado. Guarde o arquivo em local seguro.");
+  mostrarAviso("Cópia guardada. Deixe ela num lugar seguro.");
 }
 
 function importarBackup() {
@@ -1902,13 +1899,13 @@ function importarBackup() {
       if (!Array.isArray(lido.entregas) || !Array.isArray(lido.clientes)) {
         throw new Error("formato inválido");
       }
-      if (!confirm("Importar o backup substitui os dados atuais deste aparelho. Continuar?")) return;
+      if (!confirm("Restaurar a cópia substitui os dados atuais deste aparelho. Continuar?")) return;
       dados = { ...estadoInicial(), ...lido,
         config: { ...estadoInicial().config, ...(lido.config || {}) } };
       salvarDados(); fecharModal(); renderizar();
-      mostrarAviso("Backup importado com sucesso.");
+      mostrarAviso("Cópia restaurada com sucesso.");
     } catch (e) {
-      mostrarAviso("Arquivo de backup inválido.");
+      mostrarAviso("Essa cópia não pôde ser lida. Escolha a cópia que você guardou pelo app.");
     }
   });
   entrada.click();
@@ -1917,107 +1914,19 @@ function importarBackup() {
 // ============================================================
 // ajuda.js — tutorial de uso para leigos (aba Ajuda).
 // Linguagem simples, passo a passo numerado, exemplos fictícios.
-// Pacote simples: 5 arquivos soltos na raiz, sem pasta.
 // ============================================================
 "use strict";
 
 const SECOES_AJUDA = [
-  { id: "github", icone: "☁️", titulo: "Colocar o app no GitHub (5 arquivos soltos)",
-    html: `
-    <p>O app inteiro são só <strong>5 arquivos soltos</strong>, sem
-      pasta nenhuma: <strong>index.html</strong>, <strong>sw.js</strong>,
-      <strong>manifest.webmanifest</strong>, <strong>icon-192.png</strong>
-      e <strong>icon-512.png</strong>. É só subir os 5 no GitHub, uma
-      vez, e o app ganha um link próprio para abrir e instalar no
-      celular.</p>
-    <h3>Passo a passo</h3>
-    <ol>
-      <li>Descompacte o arquivo <strong>.zip</strong> (no computador ou
-        no celular). Dentro dele estão os 5 arquivos acima, soltos.</li>
-      <li>Entre em <strong>github.com</strong> e faça login
-        (se não tiver conta, crie uma grátis).</li>
-      <li>Toque no <strong>+</strong> no canto da tela e depois em
-        <strong>New repository</strong> (novo repositório).</li>
-      <li>Dê um nome, por exemplo <strong>rotas-de-entrega</strong>,
-        deixe marcado <strong>Public</strong> e toque em
-        <strong>Create repository</strong>.</li>
-      <li>Na página que abrir, toque no link
-        <strong>“uploading an existing file”</strong>
-        (enviar um arquivo existente).</li>
-      <li>Selecione e envie os <strong>5 arquivos</strong> de uma vez:
-        <strong>index.html</strong>, <strong>sw.js</strong>,
-        <strong>manifest.webmanifest</strong>, <strong>icon-192.png</strong>
-        e <strong>icon-512.png</strong>. Todos soltos, sem pasta.</li>
-      <li>Espere carregar e toque no botão verde
-        <strong>Commit changes</strong>.</li>
-      <li>Toque em <strong>Settings</strong> (configurações) e depois
-        em <strong>Pages</strong>, no menu do lado.</li>
-      <li>Em <strong>Branch</strong>, escolha <strong>main</strong> e
-        toque em <strong>Save</strong>.</li>
-      <li>Espere 1 ou 2 minutos e recarregue a página. Vai aparecer
-        o link do seu app. Abra esse link no celular e instale
-        (veja a próxima seção, “Começando”).</li>
-    </ol>
-    <div class="dica">⚠️ <strong>Erro mais comum:</strong> subir o
-      arquivo <strong>.zip fechado</strong>, ou subir uma
-      <strong>pasta com os arquivos dentro</strong> dela. Aí o GitHub
-      não acha o <strong>index.html</strong> na raiz e o link abre
-      página de erro, e esquecer os ícones impede o Chrome de oferecer
-      a instalação. O certo: descompactar primeiro e subir os
-      5 arquivos soltos, direto na raiz do repositório.</div>
-    <div class="dica">📱 <strong>Para baixar/instalar:</strong> abra o
-      link <strong>https</strong> do GitHub Pages no Chrome do celular e
-      toque na faixa amarela grande
-      <strong>⬇ Baixar / instalar o app</strong> no topo da tela
-      inicial. Depois de instalado, a faixa some de vez. Abrindo o
-      <strong>index.html</strong> direto do zip, o Chrome não deixa
-      instalar. No topo da tela aparece a <strong>versão</strong> do
-      app (ex.: versão 6) para você confirmar que está atualizado.</div>
-    <h3>Atualizar o repositório que já existe</h3>
-    <ol>
-      <li>Descompacte o <strong>.zip</strong> novo. Dentro estão os
-        <strong>5 arquivos soltos</strong>: <strong>index.html</strong>,
-        <strong>sw.js</strong>, <strong>manifest.webmanifest</strong>,
-        <strong>icon-192.png</strong> e <strong>icon-512.png</strong>.</li>
-      <li>No GitHub, abra o repositório <strong>rota-de-entrega</strong>
-        e toque em <strong>Add file</strong> →
-        <strong>Upload files</strong>.</li>
-      <li>Selecione os <strong>5 arquivos</strong> de uma vez (todos
-        soltos, sem pasta) e confirme no botão verde
-        <strong>Commit changes</strong>. Eles substituem os antigos.</li>
-      <li>Confira na lista de arquivos do repositório se aparecem os
-        dois desenhos: <strong>icon-192.png</strong> e
-        <strong>icon-512.png</strong>. Sem esses dois arquivos no
-        GitHub, o Chrome <strong>não oferece a instalação</strong> e o
-        logo do app quebra — foi o que aconteceu antes.</li>
-      <li>Espere 1 ou 2 minutos para o GitHub Pages atualizar,
-        <strong>feche a aba do app</strong> no celular e abra de novo:
-        <strong>https://jeisonvargas2027.github.io/rota-de-entrega/</strong></li>
-      <li>Confira a <strong>versão</strong> escrita no topo da tela
-        (ex.: <strong>versão 6</strong>) e a faixa amarela
-        <strong>⬇ Baixar / instalar o app</strong>: se apareceram,
-        atualizou. Toque na faixa para instalar; depois de instalado,
-        ela some e a barra com o endereço do site também some ao abrir
-        pelo ícone na tela inicial.</li>
-    </ol>
-    <p>Seus dados (entregas, clientes, consumo) ficam salvos no celular
-      e não se perdem na atualização. E lembre: a <strong>barra com o
-      endereço do site</strong> no topo só some depois de instalar o
-      app e abrir pelo ícone na tela inicial.</p>` },
   { id: "comecando", icone: "🚀", titulo: "Começando",
     html: `
     <p>Este app organiza suas entregas do dia e calcula a ordem que
       gasta <strong>menos tempo e menos combustível</strong>.</p>
     <h3>Baixar / instalar o app no celular</h3>
-    <div class="dica">⚠️ <strong>Importante:</strong> a instalação só funciona
-      abrindo o <strong>link do GitHub Pages</strong>, que começa com
-      <strong>https://</strong>. Se você abrir o arquivo
-      <strong>index.html</strong> direto do zip ou dos arquivos do celular,
-      o Chrome <strong>não</strong> deixa instalar.</div>
     <ol>
-      <li>Abra o <strong>link https do app</strong> no <strong>Chrome</strong>
-        do celular. Não abra dentro do WhatsApp ou de outro aplicativo:
-        se acontecer, copie o link e cole no Chrome.</li>
+      <li>Abra o app no <strong>Chrome</strong> do celular, pelo link que
+        você recebeu. Se ele abrir dentro do WhatsApp ou de outro
+        aplicativo, copie o link e cole no Chrome.</li>
       <li>Toque na faixa amarela grande
         <strong>⬇ Baixar / instalar o app</strong>, logo no topo da
         tela inicial (aba <strong>Rota</strong>), assim que o app abre.</li>
@@ -2031,15 +1940,12 @@ const SECOES_AJUDA = [
         Daí em diante, abra o app por esse ícone — e a faixa amarela de
         baixar <strong>some de vez</strong>, porque já está instalado.</li>
     </ol>
-    <p>No iPhone: abra o link https no <strong>Safari</strong>, toque em
+    <p>No iPhone: abra o app no <strong>Safari</strong>, toque em
       <strong>Compartilhar</strong> e depois em
       <strong>Adicionar à Tela de Início</strong>.</p>
-    <div class="dica">🌐 <strong>E a barra com o endereço do site
-      (github.io) no topo?</strong> Essa barra é do navegador e
-      <strong>só some quando o app está instalado</strong> e você abre
-      pelo <strong>ícone Rotas na tela inicial</strong> — aí ele abre
-      como aplicativo, sem barra de endereço. Dentro do navegador não
-      tem como esconder essa barra; por isso vale instalar.</div>
+    <div class="dica">📱 Depois de instalar, abra sempre pelo
+      <strong>ícone Rotas na tela inicial</strong>: o app abre em tela
+      cheia, sem a barra do navegador no topo.</div>
     <h3>Configurações</h3>
     <p>Toque no botão grande <strong>⚙️ Configurações</strong> no topo da
       tela ou na aba Rota. Lá você ajusta o <strong>estado padrão (RS)</strong>,
@@ -2073,12 +1979,11 @@ const SECOES_AJUDA = [
     <ol>
       <li>Toque em <strong>📷 Foto da nota/etiqueta</strong>.</li>
       <li>Tire a foto da nota ou etiqueta (ou escolha uma foto da galeria).</li>
-      <li>Espere o app ler o texto. Na primeira vez demora um pouco,
-        porque ele baixa o leitor. Precisa de internet só nessa primeira vez.</li>
+      <li>Espere o app ler o texto. Na primeira vez pode demorar um
+        pouco, então deixe a internet ligada.</li>
       <li>Confira os dados na tela e toque em <strong>Salvar na rota</strong>.</li>
     </ol>
-    <p>A foto é lida no seu próprio celular. Ela
-      <strong>não vai para nenhum servidor</strong>.</p>
+    <p>A foto fica no seu próprio celular.</p>
     <h3>Jeito 2 — Colar lista do WhatsApp 📋</h3>
     <ol>
       <li>No WhatsApp, copie a mensagem com as entregas
@@ -2284,7 +2189,7 @@ const SECOES_AJUDA = [
     <div class="dica">💡 <strong>Dica:</strong> anote o hodômetro toda
       vez que abastecer. É ele que permite calcular o consumo de verdade,
       sem chute.</div>` },
-  { id: "historico-backup", icone: "🗓️", titulo: "Histórico e backup",
+  { id: "historico-copia", icone: "🗓️", titulo: "Histórico e cópia dos dados",
     html: `
     <h3>Ver dias anteriores</h3>
     <ol>
@@ -2293,31 +2198,32 @@ const SECOES_AJUDA = [
       <li>Toque em <strong>Abrir este dia</strong> para ver a rota
         daquele dia na aba Rota.</li>
     </ol>
-    <h3>Backup: não perca seus dados</h3>
+    <h3>Guardar uma cópia dos seus dados</h3>
     <p>Suas entregas, clientes e abastecimentos ficam salvos
-      <strong>no seu celular</strong>. Se trocar de aparelho ou apagar
-      o app, os dados vão junto — a não ser que você tenha o backup.</p>
+      <strong>no seu celular</strong>. Para não perder nada se trocar
+      de aparelho, guarde uma cópia de vez em quando.</p>
     <ol>
-      <li>Toque no botão grande <strong>⚙️ Configurações</strong> no topo da tela ou na aba Rota.</li>
-      <li>Toque em <strong>⬇️ Exportar backup</strong>. Um arquivo é
-        baixado no celular.</li>
-      <li>Guarde esse arquivo num lugar seguro (e-mail para você mesmo,
-        nuvem, computador).</li>
-      <li>No celular novo, instale o app, toque em <strong>⚙️ Configurações</strong> e em <strong>⬆️ Importar backup</strong>,
-        escolhendo o arquivo guardado.</li>
+      <li>Toque no botão grande <strong>⚙️ Configurações</strong> no
+        topo da tela.</li>
+      <li>Toque em <strong>💾 Guardar uma cópia</strong> e guarde a
+        cópia num lugar seguro (e-mail para você mesmo, por exemplo).</li>
+      <li>No celular novo, instale o app, toque em
+        <strong>⚙️ Configurações</strong> e depois em
+        <strong>📂 Restaurar uma cópia</strong>, escolhendo a cópia
+        que você guardou.</li>
     </ol>
-    <div class="dica">⚠️ <strong>Importante:</strong> importar o backup
-      substitui os dados que estão no aparelho. E não suba o arquivo de
-      backup para o GitHub: ele tem os nomes e endereços dos seus
-      clientes.</div>` },
+    <div class="dica">⚠️ <strong>Importante:</strong> restaurar uma
+      cópia substitui os dados que estão no aparelho. E guarde a cópia
+      só com você, sem compartilhar: ela tem os nomes e endereços dos
+      seus clientes.</div>` },
 
   { id: "problemas", icone: "🛠️", titulo: "Problemas comuns",
     html: `
     <h3>“A foto não leu / leu tudo errado”</h3>
     <ul>
       <li>Tire outra foto: de frente, com boa luz, texto grande e nítido.</li>
-      <li>Na primeira leitura precisa de internet para baixar o leitor.
-        Sem internet nessa primeira vez, a leitura não funciona.</li>
+      <li>Na primeira leitura, deixe a internet ligada. Sem internet
+        nessa primeira vez, a leitura pode não funcionar.</li>
       <li>Letra de mão costuma errar. Nesse caso, digite ou cole os dados
         na caixa que o app oferece quando a leitura falha.</li>
     </ul>
@@ -2348,16 +2254,11 @@ const SECOES_AJUDA = [
         fica no topo da tela inicial (aba Rota) enquanto o app não está
         instalado. Toque nela: ou o Chrome abre a instalação, ou o app
         mostra o passo a passo.</li>
-      <li>Confira a <strong>versão</strong> escrita no topo da tela
-        (ex.: <strong>versão 6</strong>). Se não aparecer versão nenhuma,
-        você está numa versão antiga guardada no celular: feche a aba,
-        abra o link de novo e espere carregar — o app se atualiza
-        sozinho.</li>
-      <li>Confira o endereço: precisa ser o <strong>link https do
-        GitHub Pages</strong>. Abrindo o <strong>index.html</strong> do
-        zip/arquivos do celular, não instala.</li>
-      <li>Use o <strong>Chrome</strong> no Android. Se abriu dentro do
-        WhatsApp/outro app, copie o link e cole no Chrome.</li>
+      <li>Use o <strong>Chrome</strong> no Android, abrindo o app pelo
+        link que você recebeu. Se abriu dentro do WhatsApp ou de outro
+        aplicativo, copie o link e cole no Chrome.</li>
+      <li>Feche e abra o app de novo, com a internet ligada, e espere
+        carregar por completo.</li>
       <li>Nos <strong>três pontinhos ⋮</strong> do Chrome, procure
         <strong>Instalar app</strong> ou
         <strong>Adicionar à tela inicial</strong>.</li>
@@ -2366,10 +2267,10 @@ const SECOES_AJUDA = [
         na tela inicial.</li>
     </ul>
     <h3>“Troquei de celular e os dados sumiram”</h3>
-    <p>Os dados ficam no aparelho, não na internet. No celular antigo,
-      exporte o backup (<strong>⚙️ Configurações</strong> →
-      <strong>⬇️ Exportar backup</strong>) e importe no novo
-      (<strong>⬆️ Importar backup</strong>). Sem o arquivo de backup,
+    <p>Os dados ficam no aparelho. No celular antigo, guarde uma cópia
+      (<strong>⚙️ Configurações</strong> →
+      <strong>💾 Guardar uma cópia</strong>) e restaure no novo
+      (<strong>📂 Restaurar uma cópia</strong>). Sem a cópia guardada,
       infelizmente não há como recuperar.</p>
     <h3>“Estou sem internet”</h3>
     <ul>
@@ -2395,10 +2296,9 @@ function renderizarAjuda() {
   document.getElementById("aba-ajuda").innerHTML = `
     <div class="cartao ajuda-intro">
       <h2>❓ Como usar o app</h2>
-      <p class="texto-cinza">Rotas de Entrega · <strong>versão 6</strong></p>
       <p>Passo a passo simples, sem palavra difícil. Toque num assunto
         abaixo para ir direto a ele, ou busque por uma palavra
-        (ex.: foto, backup, combustível).</p>
+        (ex.: foto, cópia, combustível).</p>
       <input class="busca" id="busca-ajuda" type="search"
         placeholder="🔎 Buscar na ajuda" aria-label="Buscar na ajuda" />
       <div class="ajuda-indice">
@@ -2669,16 +2569,13 @@ function instrucoesInstalar() {
   const arquivoLocal = window.location.protocol === "file:";
   const ehIphone = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
   abrirModal(`${topoModal("⬇ Baixar / instalar o app")}
-    <div class="alerta ${arquivoLocal ? "vermelho" : ""}">${arquivoLocal
-      ? "<strong>Você abriu o arquivo direto do celular/zip.</strong><br>Assim o Chrome não deixa instalar. "
-      : ""}A instalação só funciona abrindo o
-      <strong>link do GitHub Pages</strong>, que começa com <strong>https://</strong>
-      (exemplo: https://seu-usuario.github.io/rotas-de-entrega/).
-      Não funciona abrindo o arquivo <strong>index.html</strong> direto do zip/celular.</div>
+    ${arquivoLocal ? `<div class="alerta vermelho">Para instalar, abra o
+      app pelo <strong>link que você recebeu</strong>, no Chrome do
+      celular.</div>` : ""}
     <h3>No Android (Chrome)</h3>
     <ol style="font-size:16px;line-height:1.55;padding-left:24px">
-      <li>Abra o <strong>link https do GitHub Pages</strong> no <strong>Chrome</strong>
-        (não dentro do WhatsApp, Facebook ou outro app).</li>
+      <li>Abra o app pelo link que você recebeu, no <strong>Chrome</strong>
+        (não dentro do WhatsApp, Facebook ou outro aplicativo).</li>
       <li>Toque na faixa amarela grande
         <strong>⬇ Baixar / instalar o app</strong> no topo da tela.
         Se o Chrome mostrar a janela de instalação, toque em <strong>Instalar</strong>.</li>
@@ -2691,14 +2588,14 @@ function instrucoesInstalar() {
     </ol>
     ${ehIphone ? `<h3>No iPhone (Safari)</h3>
     <ol style="font-size:16px;line-height:1.55;padding-left:24px">
-      <li>Abra o link https no <strong>Safari</strong>.</li>
+      <li>Abra o app pelo link que você recebeu, no <strong>Safari</strong>.</li>
       <li>Toque em <strong>Compartilhar</strong> (quadrado com seta).</li>
       <li>Toque em <strong>Adicionar à Tela de Início</strong> e confirme.</li>
     </ol>` : `<p class="texto-cinza">No iPhone: abra o link no Safari, toque em
       <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>`}
-    <div class="alerta">🌐 A <strong>barra com o endereço do site</strong>
-      no topo é do navegador: ela <strong>só some depois de instalar</strong>
-      e abrir pelo <strong>ícone Rotas na tela inicial</strong>.</div>
+    <div class="alerta">📱 Depois de instalar, abra pelo
+      <strong>ícone Rotas na tela inicial</strong>: o app abre em tela
+      cheia, sem a barra do navegador no topo.</div>
     <div class="alerta">💡 Se você abriu o link dentro de outro aplicativo e não
       aparece “Instalar”, toque nos três pontinhos e escolha
       <strong>Abrir no Chrome</strong> (ou copie o link e cole no Chrome).</div>
@@ -2743,12 +2640,8 @@ window.addEventListener("appinstalled", () => {
 });
 atualizarBotoesInstalar();
 
-// Service worker: interface disponível offline depois da 1ª visita.
-// Caminho relativo: funciona na subpasta do GitHub Pages do repositório.
-// updateViaCache "none": o navegador busca o sw.js novo na rede (sem
-// cache HTTP), então uma versão nova do app é percebida na hora. Se um
-// service worker novo assumir o controle de uma página antiga, a
-// página recarrega uma vez para não ficar presa na versão velha.
+// Permite abrir o app mesmo sem internet depois da primeira visita
+// e mantém o app sempre atualizado.
 if ("serviceWorker" in navigator &&
     (window.location.protocol === "https:" ||
      window.location.hostname === "localhost" ||

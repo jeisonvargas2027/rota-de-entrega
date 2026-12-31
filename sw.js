@@ -3,10 +3,9 @@
 // Mapas, geocodificação e cálculo de rotas precisam de internet e
 // NUNCA são guardados aqui (resposta antiga não é resposta atual).
 //
-// Versão 6: a página (index.html) é buscada PRIMEIRO na rede e só
-// cai para o cache sem internet — assim ninguém fica preso numa
-// versão antiga do app depois de uma atualização no GitHub.
-const CACHE = "rotas-de-entrega-v6";
+// A página principal é buscada primeiro na rede e só usa a cópia
+// guardada sem internet — assim o app está sempre atualizado.
+const CACHE = "rotas-de-entrega-v7";
 const ARQUIVOS = [
   ".",
   "index.html",
@@ -16,8 +15,7 @@ const ARQUIVOS = [
 ];
 
 self.addEventListener("install", (evento) => {
-  // Um arquivo por vez (allSettled): se algum faltar no repositório,
-  // o service worker instala mesmo assim — nada de tudo-ou-nada.
+  // Guarda um item por vez: se algum falhar, o restante continua.
   evento.waitUntil(
     caches.open(CACHE)
       .then((cache) => Promise.allSettled(
@@ -43,8 +41,7 @@ self.addEventListener("message", (evento) => {
 
 self.addEventListener("fetch", (evento) => {
   const url = new URL(evento.request.url);
-  // Só intercepta arquivos do próprio app; chamadas externas
-  // (Nominatim, OSRM, Maps, OCR) vão direto para a rede.
+  // Só trata o próprio app; o restante vai direto para a rede.
   if (url.origin !== self.location.origin || evento.request.method !== "GET") return;
 
   const ehPagina = evento.request.mode === "navigate" ||
