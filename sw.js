@@ -2,7 +2,7 @@
 // offline. Os dados ficam no localStorage do aparelho.
 // Mapas, geocodificação e cálculo de rotas precisam de internet e
 // NUNCA são guardados aqui (resposta antiga não é resposta atual).
-const CACHE = "rotas-de-entrega-v3";
+const CACHE = "rotas-de-entrega-v4";
 const ARQUIVOS = [
   ".",
   "index.html",

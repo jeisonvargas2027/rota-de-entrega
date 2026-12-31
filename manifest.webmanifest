@@ -28,5 +28,6 @@
   "scope": ".",
   "short_name": "Rotas",
   "start_url": ".",
-  "theme_color": "#0b6e4f"
+  "theme_color": "#0b6e4f",
+  "id": "."
 }

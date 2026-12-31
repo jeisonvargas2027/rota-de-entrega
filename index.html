@@ -28,18 +28,28 @@ body {
 
 /* Topo */
 .topo {
-  position: sticky; top: 0; z-index: 20; background: var(--verde);
-  color: #fff; display: flex; align-items: center; justify-content: space-between;
-  padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+  position: sticky; top: 0; z-index: 30; background: var(--verde);
+  color: #fff; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 10px;
+  padding: calc(10px + env(safe-area-inset-top)) 14px 12px;
 }
 .topo-titulo { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .logo { width: 42px; height: 42px; border-radius: 10px; }
 .topo h1 { font-size: 19px; margin: 0; line-height: 1.1; }
 .topo p { margin: 2px 0 0; font-size: 13px; opacity: .85; }
-.topo-acoes { display: flex; align-items: center; gap: 8px; }
-.btn-icone {
-  background: rgba(255,255,255,.15); border: 0; color: #fff; font-size: 20px;
-  width: 44px; height: 44px; border-radius: 12px; cursor: pointer;
+.topo-acoes {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  flex: 1 1 100%; position: relative; z-index: 1;
+}
+.topo-acoes .btn-topo {
+  min-height: 52px; padding: 12px 10px; font-size: 15px; line-height: 1.2;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.cartao-atalhos { border: 2px solid var(--verde); }
+.cartao-atalhos .grade-2 .btn { min-height: 56px; }
+.sucesso {
+  background: #e0f2e9; border: 1px solid #9fd3b8; color: var(--verde-escuro);
+  border-radius: 12px; padding: 12px; font-weight: 700; margin: 12px 0;
 }
 
 /* Conteúdo e abas */
@@ -202,6 +212,22 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .ajuda-secao .exemplo { background: #e8f5ee; border: 1px solid #bfe3d2; }
 .ajuda-voltar { margin-top: 14px; }
   </style>
+  <script>
+    // Captura o convite de instalação o mais cedo possível: o Chrome
+    // pode disparar este evento antes de o restante do app carregar.
+    window.__conviteInstalacao = null;
+    window.__appInstalado = false;
+    window.addEventListener("beforeinstallprompt", function (ev) {
+      ev.preventDefault();
+      window.__conviteInstalacao = ev;
+      if (window.__atualizarBotoesInstalar) window.__atualizarBotoesInstalar();
+    });
+    window.addEventListener("appinstalled", function () {
+      window.__appInstalado = true;
+      window.__conviteInstalacao = null;
+      if (window.__atualizarBotoesInstalar) window.__atualizarBotoesInstalar();
+    });
+  </script>
 </head>
 <body>
   <header class="topo">
@@ -213,8 +239,10 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
       </div>
     </div>
     <div class="topo-acoes">
-      <button id="btn-instalar" class="btn btn-claro oculto" type="button">⬇ Baixar app</button>
-      <button id="btn-config" class="btn-icone" type="button" aria-label="Configurações e backup">⚙️</button>
+      <button id="btn-instalar" class="btn btn-claro btn-topo" type="button"
+        data-acao="instalar-app">⬇ Baixar / instalar o app</button>
+      <button id="btn-config" class="btn btn-claro btn-topo" type="button"
+        data-acao="configuracoes" aria-label="Abrir configurações e backup">⚙️ Configurações</button>
     </div>
   </header>
 
@@ -265,6 +293,7 @@ function estadoInicial() {
       consumoKmL: "",        // km por litro do veículo
       precoCombustivel: "",  // R$ por litro
       enderecoPartida: null, // { rotulo, lat, lng } opcional (base)
+      partidaPadrao: "atual", // atual | base | primeira
     },
     ultimoPlano: null, // { data, totalKm, totalMin, economiaKm, economiaMin }
   };
@@ -979,6 +1008,14 @@ function renderizarRota() {
   const custo = plano ? custoDeKm(plano.totalKm) : null;
 
   document.getElementById("aba-rota").innerHTML = `
+    <div class="cartao cartao-atalhos">
+      <h2>📱 App e ajustes</h2>
+      <div class="grade-2">
+        <button class="btn btn-principal" type="button" data-acao="instalar-app">⬇ Baixar / instalar o app</button>
+        <button class="btn" type="button" data-acao="configuracoes">⚙️ Configurações</button>
+      </div>
+      <p class="texto-cinza" style="margin:10px 0 0">Instale pelo link do GitHub Pages (https) para abrir pelo ícone do celular. Nas Configurações ficam estado, cidade, ponto de partida, consumo e preço do combustível.</p>
+    </div>
     <div class="barra-data">
       <button class="btn" data-acao="dia-anterior" aria-label="Dia anterior">‹</button>
       <input type="date" id="campo-data" value="${dataSelecionada}" aria-label="Data da rota" />
@@ -1024,6 +1061,7 @@ function renderizarRota() {
           Tire uma <strong>foto da nota/etiqueta</strong>, cole a lista do WhatsApp
           ou adicione manualmente.</div>`}
   `;
+  if (typeof atualizarBotoesInstalar === "function") atualizarBotoesInstalar();
 }
 
 // ---------- Aba Clientes ----------
@@ -1504,10 +1542,11 @@ function abrirPlanejar() {
       tempo e distância pelas ruas (estimativa, sem trânsito ao vivo).
       Você confere a economia antes de aplicar.</p>
     <p><strong>De onde você está saindo?</strong></p>
+    <p class="texto-cinza">O botão verde é o ponto de partida preferido que você escolheu em ⚙️ Configurações. Você pode tocar em outro se hoje for diferente.</p>
     <div class="linha-acoes" style="flex-direction:column">
-      <button class="btn btn-principal btn-bloco btn-grande" data-acao="planejar-de" data-de="localizacao">📍 Minha localização atual</button>
-      ${base ? `<button class="btn btn-bloco" data-acao="planejar-de" data-de="base">🏠 ${escapar(base.rotulo || "Endereço de partida salvo")}</button>` : ""}
-      <button class="btn btn-bloco" data-acao="planejar-de" data-de="primeira">1️⃣ Da primeira parada da lista</button>
+      <button class="btn ${dados.config.partidaPadrao === "base" || dados.config.partidaPadrao === "primeira" ? "" : "btn-principal"} btn-bloco btn-grande" data-acao="planejar-de" data-de="localizacao">📍 Minha localização atual</button>
+      ${base ? `<button class="btn ${dados.config.partidaPadrao === "base" ? "btn-principal" : ""} btn-bloco" data-acao="planejar-de" data-de="base">🏠 ${escapar(base.rotulo || "Endereço de partida salvo")}</button>` : ""}
+      <button class="btn ${dados.config.partidaPadrao === "primeira" ? "btn-principal" : ""} btn-bloco" data-acao="planejar-de" data-de="primeira">1️⃣ Da primeira parada da lista</button>
     </div>
     <p class="texto-cinza">Endereço sem cidade é buscado perto de você, nunca
       no país inteiro. Resultado a mais de ${LIMITE_SUSPEITO_KM} km é marcado
@@ -1708,20 +1747,39 @@ function abrirEscolherCliente() {
 }
 
 // ---------- Configurações e backup ----------
-function abrirConfiguracoes() {
+function abrirConfiguracoes(mensagemSucesso) {
   const cfg = dados.config;
   const base = cfg.enderecoPartida;
-  abrirModal(`${topoModal("Configurações")}
+  const partida = cfg.partidaPadrao || "atual";
+  const opcao = (valor, rotulo) =>
+    `<option value="${valor}" ${partida === valor ? "selected" : ""}>${rotulo}</option>`;
+  abrirModal(`${topoModal("⚙️ Configurações")}
+    ${mensagemSucesso ? `<div class="sucesso" id="config-sucesso" role="status">✅ ${escapar(mensagemSucesso)}</div>` : ""}
     <form id="form-config">
+      <h3>📍 Região das entregas</h3>
       <div class="linha-campos iguais">
-        ${campo("Estado padrão (UF)", "estadoPadrao", cfg.estadoPadrao,
-                'maxlength="2" style="text-transform:uppercase"')}
+        ${campo("Estado padrão (UF)", "estadoPadrao", cfg.estadoPadrao || "RS",
+                'maxlength="2" style="text-transform:uppercase" placeholder="RS" autocomplete="address-level1"')}
         ${campo("Cidade padrão (opcional)", "cidadePadrao", cfg.cidadePadrao,
-                'placeholder="Deixe vazio se varia"')}
+                'placeholder="Deixe vazio se varia" autocomplete="address-level2"')}
       </div>
       <p class="texto-cinza">Cidade e estado pré-preenchem os cadastros novos.
         Deixe a cidade vazia se você entrega em várias cidades.</p>
-      <button class="btn btn-principal btn-bloco" type="submit">Salvar configurações</button>
+      <label class="campo">Ponto de partida preferido ao planejar
+        <select name="partidaPadrao">
+          ${opcao("atual", "📍 Minha localização atual")}
+          ${opcao("base", "🏠 Endereço/base salvo")}
+          ${opcao("primeira", "1️⃣ Primeira parada da lista")}
+        </select></label>
+      <h3>⛽ Veículo e combustível</h3>
+      <div class="linha-campos iguais">
+        ${campo("Consumo (km por litro)", "consumoKmL", cfg.consumoKmL,
+                'inputmode="decimal" placeholder="Ex.: 12,5"')}
+        ${campo("Preço do litro (R$)", "precoCombustivel", cfg.precoCombustivel,
+                'inputmode="decimal" placeholder="Ex.: 5,89"')}
+      </div>
+      <button class="btn btn-principal btn-bloco btn-grande" type="submit">💾 Salvar configurações</button>
+      <button class="btn btn-bloco" type="button" data-acao="fechar-modal" style="margin-top:8px">← Fechar / voltar</button>
     </form>
     <hr style="border:0;border-top:1px solid var(--borda);margin:18px 0" />
     <h3>🏠 Endereço de partida (base)</h3>
@@ -1729,24 +1787,34 @@ function abrirConfiguracoes() {
       ? "Salvo: " + escapar(base.rotulo || "localização salva")
       : "Opcional: salve onde você costuma sair (casa, depósito) para planejar a rota a partir daí."}</p>
     <div class="linha-acoes">
-      <button class="btn" data-acao="salvar-base-localizacao">📍 Usar minha localização atual</button>
-      ${base ? `<button class="btn btn-perigo" data-acao="apagar-base">Apagar base</button>` : ""}
+      <button class="btn" type="button" data-acao="salvar-base-localizacao">📍 Usar minha localização atual</button>
+      ${base ? `<button class="btn btn-perigo" type="button" data-acao="apagar-base">Apagar base</button>` : ""}
     </div>
     <hr style="border:0;border-top:1px solid var(--borda);margin:18px 0" />
     <h3>💾 Backup dos dados</h3>
     <p class="texto-cinza">Os dados ficam salvos neste aparelho. Exporte o
       backup para não perder nada ao trocar de celular, e importe no aparelho novo.</p>
     <div class="linha-acoes">
-      <button class="btn" data-acao="exportar-backup">⬇️ Exportar backup</button>
-      <button class="btn" data-acao="importar-backup">⬆️ Importar backup</button>
-    </div>`);
-  document.getElementById("form-config").addEventListener("submit", (ev) => {
+      <button class="btn" type="button" data-acao="exportar-backup">⬇️ Exportar backup</button>
+      <button class="btn" type="button" data-acao="importar-backup">⬆️ Importar backup</button>
+    </div>
+    <button class="btn btn-bloco" type="button" data-acao="fechar-modal" style="margin-top:14px">← Fechar / voltar</button>`);
+  const form = document.getElementById("form-config");
+  form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const v = lerFormulario(ev.target);
-    dados.config.estadoPadrao = (v.estadoPadrao || "").toUpperCase();
-    dados.config.cidadePadrao = v.cidadePadrao;
-    salvarDados(); fecharModal();
-    mostrarAviso("Configurações salvas.");
+    dados.config.estadoPadrao = (v.estadoPadrao || "RS").toUpperCase().slice(0, 2);
+    dados.config.cidadePadrao = v.cidadePadrao || "";
+    dados.config.partidaPadrao = ["atual", "base", "primeira"].includes(v.partidaPadrao)
+      ? v.partidaPadrao : "atual";
+    dados.config.consumoKmL = v.consumoKmL || "";
+    dados.config.precoCombustivel = v.precoCombustivel || "";
+    salvarDados();
+    renderizar();
+    // Mantém a tela aberta com confirmação bem visível; a pessoa
+    // fecha quando quiser pelo botão Fechar/voltar ou pelo ✕.
+    abrirConfiguracoes("Configurações salvas neste aparelho.");
+    mostrarAviso("✅ Configurações salvas.");
   });
 }
 
@@ -1834,6 +1902,11 @@ const SECOES_AJUDA = [
       não acha o <strong>index.html</strong> na raiz e o link abre
       página de erro. O certo: descompactar primeiro e subir os
       4 itens soltos, direto na raiz do repositório.</div>
+    <div class="dica">📱 <strong>Para baixar/instalar:</strong> abra o
+      link <strong>https</strong> do GitHub Pages no Chrome do celular e
+      toque no botão grande <strong>⬇ Baixar / instalar o app</strong>
+      (topo da tela e aba Rota). Abrindo o <strong>index.html</strong>
+      direto do zip, o Chrome não deixa instalar.</div>
     <p>Para atualizar o app no futuro, é só subir o
       <strong>index.html</strong> novo por cima do antigo, do mesmo
       jeito. Seus dados (entregas, clientes, consumo) ficam salvos
@@ -1842,20 +1915,38 @@ const SECOES_AJUDA = [
     html: `
     <p>Este app organiza suas entregas do dia e calcula a ordem que
       gasta <strong>menos tempo e menos combustível</strong>.</p>
-    <h3>Baixar o app no celular</h3>
+    <h3>Baixar / instalar o app no celular</h3>
+    <div class="dica">⚠️ <strong>Importante:</strong> a instalação só funciona
+      abrindo o <strong>link do GitHub Pages</strong>, que começa com
+      <strong>https://</strong>. Se você abrir o arquivo
+      <strong>index.html</strong> direto do zip ou dos arquivos do celular,
+      o Chrome <strong>não</strong> deixa instalar.</div>
     <ol>
-      <li>Abra o link do app no <strong>Chrome</strong> do celular.</li>
-      <li>Toque no botão <strong>⬇ Baixar app</strong> no topo da tela,
-        se ele aparecer.</li>
-      <li>Se o botão não aparecer, toque nos <strong>três pontinhos ⋮</strong>
-        do Chrome e escolha <strong>Instalar aplicativo</strong> ou
+      <li>Abra o <strong>link https do app</strong> no <strong>Chrome</strong>
+        do celular. Não abra dentro do WhatsApp ou de outro aplicativo:
+        se acontecer, copie o link e cole no Chrome.</li>
+      <li>Toque no botão grande <strong>⬇ Baixar / instalar o app</strong>.
+        Ele fica no topo da tela e também na aba <strong>Rota</strong>,
+        e <strong>nunca some</strong>.</li>
+      <li>Se o Chrome mostrar a janela de instalação, toque em
+        <strong>Instalar</strong>. Pronto.</li>
+      <li>Se a janela não aparecer, o próprio botão mostra o passo a passo.
+        Resumindo: toque nos <strong>três pontinhos ⋮</strong> do Chrome e
+        escolha <strong>Instalar app</strong> ou
         <strong>Adicionar à tela inicial</strong>.</li>
-      <li>Confirme. Um ícone novo aparece na tela inicial do celular.
-        Daí em diante, abra o app por esse ícone.</li>
+      <li>Confirme. O ícone <strong>Rotas</strong> aparece na tela inicial.
+        Daí em diante, abra o app por esse ícone. Quando já estiver
+        instalado, o botão passa a dizer <strong>✅ App já instalado</strong>.</li>
     </ol>
-    <p>No iPhone: abra o link no Safari, toque em
+    <p>No iPhone: abra o link https no <strong>Safari</strong>, toque em
       <strong>Compartilhar</strong> e depois em
       <strong>Adicionar à Tela de Início</strong>.</p>
+    <h3>Configurações</h3>
+    <p>Toque no botão grande <strong>⚙️ Configurações</strong> no topo da
+      tela ou na aba Rota. Lá você ajusta o <strong>estado padrão (RS)</strong>,
+      a cidade padrão (se quiser), o ponto de partida, o consumo do veículo
+      e o preço do combustível. Toque em <strong>💾 Salvar configurações</strong>
+      e confira o aviso verde de que salvou.</p>
     <h3>Permissões que o celular vai pedir</h3>
     <ol>
       <li><strong>Localização:</strong> toque em <strong>Permitir</strong>.
@@ -1866,8 +1957,7 @@ const SECOES_AJUDA = [
     </ol>
     <div class="dica">💡 <strong>Dica:</strong> o estado <strong>RS</strong>
       já vem preenchido nos cadastros. Você só precisa informar a cidade
-      de cada entrega. Se um dia quiser trocar, toque na engrenagem
-      <strong>⚙️</strong> no topo da tela.</div>
+      de cada entrega. Se um dia quiser trocar, toque no botão grande <strong>⚙️ Configurações</strong> no topo da tela ou na aba Rota.</div>
     <h3>As abas do app (embaixo da tela)</h3>
     <ul>
       <li><strong>🗺️ Rota</strong> — as entregas do dia.</li>
@@ -2109,13 +2199,12 @@ const SECOES_AJUDA = [
       <strong>no seu celular</strong>. Se trocar de aparelho ou apagar
       o app, os dados vão junto — a não ser que você tenha o backup.</p>
     <ol>
-      <li>Toque na engrenagem <strong>⚙️</strong> no topo da tela.</li>
+      <li>Toque no botão grande <strong>⚙️ Configurações</strong> no topo da tela ou na aba Rota.</li>
       <li>Toque em <strong>⬇️ Exportar backup</strong>. Um arquivo é
         baixado no celular.</li>
       <li>Guarde esse arquivo num lugar seguro (e-mail para você mesmo,
         nuvem, computador).</li>
-      <li>No celular novo, instale o app, toque na engrenagem
-        <strong>⚙️</strong> e em <strong>⬆️ Importar backup</strong>,
+      <li>No celular novo, instale o app, toque em <strong>⚙️ Configurações</strong> e em <strong>⬆️ Importar backup</strong>,
         escolhendo o arquivo guardado.</li>
     </ol>
     <div class="dica">⚠️ <strong>Importante:</strong> importar o backup
@@ -2154,19 +2243,25 @@ const SECOES_AJUDA = [
         para o app pegar sua posição de novo.</li>
       <li>Em lugar fechado o GPS demora. Saia para a rua e tente de novo.</li>
     </ul>
-    <h3>“O app não instala”</h3>
+    <h3>“O app não instala / não aparece opção para baixar”</h3>
     <ul>
-      <li>Use o <strong>Chrome</strong> no Android e abra o link do app
-        (o endereço do GitHub Pages), não o arquivo zip.</li>
-      <li>Toque nos <strong>três pontinhos ⋮</strong> e procure
-        <strong>Instalar aplicativo</strong> ou
+      <li>O botão <strong>⬇ Baixar / instalar o app</strong> fica sempre
+        no topo da tela e na aba Rota. Toque nele: ou o Chrome abre a
+        instalação, ou o app mostra o passo a passo.</li>
+      <li>Confira o endereço: precisa ser o <strong>link https do
+        GitHub Pages</strong>. Abrindo o <strong>index.html</strong> do
+        zip/arquivos do celular, não instala.</li>
+      <li>Use o <strong>Chrome</strong> no Android. Se abriu dentro do
+        WhatsApp/outro app, copie o link e cole no Chrome.</li>
+      <li>Nos <strong>três pontinhos ⋮</strong> do Chrome, procure
+        <strong>Instalar app</strong> ou
         <strong>Adicionar à tela inicial</strong>.</li>
-      <li>Se já estiver instalado, o botão de baixar some — abra pelo
-        ícone na tela inicial.</li>
+      <li>Se o botão disser <strong>✅ App já instalado</strong>, ele já
+        está no celular: abra pelo ícone <strong>Rotas</strong> na tela inicial.</li>
     </ul>
     <h3>“Troquei de celular e os dados sumiram”</h3>
     <p>Os dados ficam no aparelho, não na internet. No celular antigo,
-      exporte o backup (engrenagem <strong>⚙️</strong> →
+      exporte o backup (<strong>⚙️ Configurações</strong> →
       <strong>⬇️ Exportar backup</strong>) e importe no novo
       (<strong>⬆️ Importar backup</strong>). Sem o arquivo de backup,
       infelizmente não há como recuperar.</p>
@@ -2272,6 +2367,8 @@ const acoes = {
   "hoje": () => { dataSelecionada = hojeISO(); renderizar(); },
   "abrir-dia": (el) => { dataSelecionada = el.dataset.data; mostrarAba("rota"); },
   "abrir-ajuda": () => mostrarAba("ajuda"),
+  "configuracoes": () => abrirConfiguracoes(),
+  "instalar-app": () => abrirInstalarApp(),
 
   // Adicionar entregas
   "nova-entrega": () => formularioEntrega(
@@ -2418,36 +2515,116 @@ document.addEventListener("change", (ev) => {
     renderizar();
   }
 });
-document.getElementById("btn-config")
-  .addEventListener("click", abrirConfiguracoes);
 document.getElementById("modal-fundo").addEventListener("click", (ev) => {
   if (ev.target.id === "modal-fundo") fecharModal();
 });
 
 // ---------- Instalar / baixar o app (PWA) ----------
-let conviteInstalacao = null;
+// O botão NUNCA some. Se o Chrome oferecer a instalação, ele abre a
+// janela oficial. Se não oferecer (arquivo local, navegador embutido,
+// já instalado etc.), ele abre o passo a passo em linguagem simples.
+function appJaInstalado() {
+  return Boolean(window.__appInstalado) ||
+    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+    window.navigator.standalone === true;
+}
+function atualizarBotoesInstalar() {
+  const rotulo = appJaInstalado()
+    ? "✅ App já instalado" : "⬇ Baixar / instalar o app";
+  document.querySelectorAll('[data-acao="instalar-app"]').forEach((btn) => {
+    btn.textContent = rotulo;
+    btn.classList.remove("oculto");
+    btn.removeAttribute("hidden");
+  });
+}
+window.__atualizarBotoesInstalar = atualizarBotoesInstalar;
+
+function instrucoesInstalar() {
+  const arquivoLocal = window.location.protocol === "file:";
+  const ehIphone = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
+  abrirModal(`${topoModal("⬇ Baixar / instalar o app")}
+    ${appJaInstalado()
+      ? `<div class="sucesso">✅ O app já está instalado neste aparelho. Abra pelo ícone “Rotas” na tela inicial.</div>`
+      : ""}
+    <div class="alerta ${arquivoLocal ? "vermelho" : ""}">${arquivoLocal
+      ? "<strong>Você abriu o arquivo direto do celular/zip.</strong><br>Assim o Chrome não deixa instalar. "
+      : ""}A instalação só funciona abrindo o
+      <strong>link do GitHub Pages</strong>, que começa com <strong>https://</strong>
+      (exemplo: https://seu-usuario.github.io/rotas-de-entrega/).
+      Não funciona abrindo o arquivo <strong>index.html</strong> direto do zip/celular.</div>
+    <h3>No Android (Chrome)</h3>
+    <ol style="font-size:16px;line-height:1.55;padding-left:24px">
+      <li>Abra o <strong>link https do GitHub Pages</strong> no <strong>Chrome</strong>
+        (não dentro do WhatsApp, Facebook ou outro app).</li>
+      <li>Toque no botão grande <strong>⬇ Baixar / instalar o app</strong> aqui no app.
+        Se o Chrome mostrar a janela de instalação, toque em <strong>Instalar</strong>.</li>
+      <li>Se a janela não aparecer, toque nos <strong>três pontinhos ⋮</strong>
+        no canto do Chrome.</li>
+      <li>Toque em <strong>Instalar app</strong> ou
+        <strong>Adicionar à tela inicial</strong> e confirme.</li>
+      <li>Pronto: o ícone <strong>Rotas</strong> aparece na tela inicial do celular.</li>
+    </ol>
+    ${ehIphone ? `<h3>No iPhone (Safari)</h3>
+    <ol style="font-size:16px;line-height:1.55;padding-left:24px">
+      <li>Abra o link https no <strong>Safari</strong>.</li>
+      <li>Toque em <strong>Compartilhar</strong> (quadrado com seta).</li>
+      <li>Toque em <strong>Adicionar à Tela de Início</strong> e confirme.</li>
+    </ol>` : `<p class="texto-cinza">No iPhone: abra o link no Safari, toque em
+      <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>`}
+    <div class="alerta">💡 Se você abriu o link dentro de outro aplicativo e não
+      aparece “Instalar”, toque nos três pontinhos e escolha
+      <strong>Abrir no Chrome</strong> (ou copie o link e cole no Chrome).</div>
+    <button class="btn btn-principal btn-bloco btn-grande" type="button" data-acao="fechar-modal">Entendi, fechar</button>`);
+}
+
+async function abrirInstalarApp() {
+  atualizarBotoesInstalar();
+  if (appJaInstalado()) { instrucoesInstalar(); return; }
+  const convite = window.__conviteInstalacao;
+  if (convite && typeof convite.prompt === "function") {
+    try {
+      await convite.prompt();
+      const escolha = convite.userChoice ? await convite.userChoice : null;
+      window.__conviteInstalacao = null;
+      atualizarBotoesInstalar();
+      if (escolha && escolha.outcome === "accepted") {
+        mostrarAviso("Instalando… o ícone vai aparecer na tela inicial. 🎉");
+      } else {
+        instrucoesInstalar();
+      }
+      return;
+    } catch (e) {
+      window.__conviteInstalacao = null;
+    }
+  }
+  instrucoesInstalar();
+}
+
 window.addEventListener("beforeinstallprompt", (ev) => {
   ev.preventDefault();
-  conviteInstalacao = ev;
-  document.getElementById("btn-instalar").classList.remove("oculto");
+  window.__conviteInstalacao = ev;
+  atualizarBotoesInstalar();
 });
-document.getElementById("btn-instalar").addEventListener("click", async () => {
-  if (!conviteInstalacao) return;
-  conviteInstalacao.prompt();
-  await conviteInstalacao.userChoice;
-  conviteInstalacao = null;
-  document.getElementById("btn-instalar").classList.add("oculto");
+window.addEventListener("appinstalled", () => {
+  window.__appInstalado = true;
+  window.__conviteInstalacao = null;
+  atualizarBotoesInstalar();
+  mostrarAviso("App instalado! Abra pelo ícone na tela inicial. 🎉");
 });
-window.addEventListener("appinstalled", () =>
-  mostrarAviso("App instalado! Abra pelo ícone na tela inicial. 🎉"));
+atualizarBotoesInstalar();
 
 // Service worker: interface disponível offline depois da 1ª visita.
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () =>
-    navigator.serviceWorker.register("sw.js").catch(() => {}));
+// Caminho relativo: funciona na subpasta do GitHub Pages do repositório.
+if ("serviceWorker" in navigator &&
+    (window.location.protocol === "https:" ||
+     window.location.hostname === "localhost" ||
+     window.location.hostname === "127.0.0.1")) {
+  navigator.serviceWorker.register("sw.js", { scope: "./" })
+    .catch(() => {});
 }
 
 mostrarAba("rota");
+atualizarBotoesInstalar();
   </script>
 </body>
 </html>
